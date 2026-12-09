@@ -24,7 +24,7 @@ const ZERO = V();
 
 export function startGame(engine, params) {
   const api = window.__lc, info = engine.info, S = engine.shared;
-  const qName = params.get('q') || (location.hash.match(/^#q-(\w+)/) || [])[1] || 'high';
+  const qName = api.qName || 'high';
   const hud = new Hud(document.getElementById('ui'), qName, GEARS);
   const sound = new Sound();
   const tracer = new Tracer(engine.mapData.solids);
@@ -421,8 +421,8 @@ export function startGame(engine, params) {
     const cam = engine.camera, vc = engine.viewCamera;
     vc.position.copy(cam.position); vc.quaternion.copy(cam.quaternion); vc.updateMatrixWorld(true);
     const sway = Math.sin(player.bob) * 0.004 * Math.min(1, player.beta * 3) * (1 - G.ads);
-    _m.makeTranslation(0.16 * (1 - G.ads) + sway, -0.20 + 0.092 * G.ads + Math.abs(sway) * 0.6, -0.52 + 0.10 * G.ads + 0.035 * G.recoil);
-    _m2.makeRotationX(0.055 * G.recoil); _m.multiply(_m2);
+    _m.makeTranslation(0.165 * (1 - G.ads) + sway, -0.205 + 0.107 * G.ads + Math.abs(sway) * 0.6, -0.50 + 0.12 * G.ads + 0.035 * G.recoil);
+    _e.set(0.05 * G.recoil + 0.012 * (1 - G.ads), 0.055 * (1 - G.ads), -0.03 * (1 - G.ads), 'YXZ'); _m2.makeRotationFromEuler(_e); _m.multiply(_m2);
     gun.matrix.multiplyMatrices(cam.matrixWorld, _m);
     gun.light(eyeV.x, eyeV.y, eyeV.z, 0.75);
 
@@ -436,8 +436,8 @@ export function startGame(engine, params) {
         const m = (lo + hi) / 2;
         if (b.t0 + m / b.speed + _a.copy(b.x0).addScaledVector(b.d, m).distanceTo(eyeV) / c > t) hi = m; else lo = m;
       }
-      if (lo < 0.6 && !b.enemy) continue;
-      glow.head(_a.copy(b.x0).addScaledVector(b.d, lo), _b.fromArray(b.enemy ? [60, 9, 4] : b.ammo.color).multiplyScalar(b.enemy ? 1 : 1.6), eyeV);
+      if (lo < 1.5 && !b.enemy) continue;
+      glow.head(_a.copy(b.x0).addScaledVector(b.d, lo), _b.fromArray(b.enemy ? [60, 9, 4] : b.ammo.color).multiplyScalar(b.enemy ? 0.8 : 0.9), eyeV);
     }
     glow.endHeads();
     for (let i = 0; i < NUM_FLASH; i++) { const f = G.flashes[i]; if (f) { const w = (t - f.t) * c; S.uFlashPos.value[i].w = w; if (w > 420) { S.uFlashCol.value[i].w = 0; G.flashes[i] = null; } } }
@@ -492,6 +492,8 @@ export function startGame(engine, params) {
       const scale = (G.slow ? 0.2 : 1) * (G.mode === 'proper' ? player.gamma : 1);
       simulate(dtReal * scale);
       engine.adapt(ms);
+      G.played = (G.played || 0) + dtReal;
+      if (!G.warned && G.played > 8 && G.fps < 22 && qName !== 'low') { G.warned = true; hud.banner('帧率偏低：按 H 打开菜单，可切换到更低的画质档', 6000); }
     }
     present(dtReal);
     engine.render(dtReal);

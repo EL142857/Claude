@@ -4,14 +4,24 @@ import { REL } from './physics/relativity.js';
 
 const params = new URLSearchParams(location.search);
 const hashQ = (location.hash.match(/^#q-(\w+)/) || [])[1];
-const qName = params.get('q') || hashQ || 'high';
+// default preset: high on discrete-class GPUs, medium where the renderer string says integrated / software
+function guessQuality() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+    const lose = gl && gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+    return /Intel|SwiftShader|llvmpipe|Mali|Adreno|PowerVR|Microsoft Basic/i.test(name) ? 'medium' : 'high';
+  } catch (e) { return 'medium'; }
+}
+const qName = (QUALITY[params.get('q')] && params.get('q')) || (QUALITY[hashQ] && hashQ) || guessQuality();
 const quality = { ...(QUALITY[qName] || QUALITY.high) };
 for (const k of Object.keys(quality)) if (params.has(k)) quality[k] = +params.get(k);
 
 const canvas = document.getElementById('gl');
 const bar = document.querySelector('#bar i'), stage = document.getElementById('stage');
 const engine = new Engine(canvas, quality);
-window.__lc = { engine, THREE, REL, ready: false, errors: engine.shaderErrors };
+window.__lc = { engine, THREE, REL, qName, ready: false, errors: engine.shaderErrors };
 
 (async () => {
   const t0 = performance.now();

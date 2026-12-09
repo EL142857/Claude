@@ -12,11 +12,11 @@ import { bakeGI } from '../world/bake.js';
 import { REL } from '../physics/relativity.js';
 
 export const QUALITY = {
-  test:   { tex: 256,  sky: 128,  shadow: 1024, dynShadow: 512,  shadowQ: 1, pom: true,  msaa: 0, refl: true,  scale: 1.0, rays: 10, probe: 64 },
-  low:    { tex: 512,  sky: 512,  shadow: 2048, dynShadow: 1024, shadowQ: 1, pom: false, msaa: 0, refl: false, scale: 0.75, rays: 24, probe: 128 },
-  medium: { tex: 1024, sky: 1024, shadow: 4096, dynShadow: 1024, shadowQ: 1, pom: true,  msaa: 2, refl: true,  scale: 0.85, rays: 32, probe: 256 },
-  high:   { tex: 1024, sky: 1024, shadow: 4096, dynShadow: 2048, shadowQ: 2, pom: true,  msaa: 4, refl: true,  scale: 1.0, rays: 32, probe: 256 },
-  ultra:  { tex: 2048, sky: 2048, shadow: 8192, dynShadow: 2048, shadowQ: 2, pom: true,  msaa: 4, refl: true,  scale: 1.0, rays: 48, probe: 512 },
+  test:   { tex: 256,  sky: 128,  shadow: 1024, dynShadow: 512,  shadowQ: 1, pom: true,  msaa: 0, refl: true,  scale: 1.0, rays: 10, probe: 64, reflScale: 0.5 },
+  low:    { tex: 512,  sky: 512,  shadow: 2048, dynShadow: 1024, shadowQ: 1, pom: false, msaa: 0, refl: false, scale: 0.75, rays: 24, probe: 128, reflScale: 0.5 },
+  medium: { tex: 1024, sky: 1024, shadow: 4096, dynShadow: 1024, shadowQ: 1, pom: true,  msaa: 2, refl: true,  scale: 0.85, rays: 32, probe: 256, reflScale: 0.5 },
+  high:   { tex: 1024, sky: 1024, shadow: 4096, dynShadow: 2048, shadowQ: 2, pom: true,  msaa: 4, refl: true,  scale: 1.0, rays: 32, probe: 256, reflScale: 0.75 },
+  ultra:  { tex: 2048, sky: 2048, shadow: 8192, dynShadow: 2048, shadowQ: 2, pom: true,  msaa: 4, refl: true,  scale: 1.0, rays: 48, probe: 512, reflScale: 1.0 },
 };
 
 export class Engine {
@@ -143,7 +143,7 @@ export class Engine {
       this.post.resize(w, h);
       if (this.q.refl) {
         if (this.reflRT) this.reflRT.dispose();
-        const rw = Math.max(2, w >> 1), rh = Math.max(2, h >> 1);
+        const rs = this.q.reflScale || 0.5, rw = Math.max(2, Math.round(w * rs)), rh = Math.max(2, Math.round(h * rs));
         this.reflRT = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
         this.shared.uRefl.value = this.reflRT.texture;
         this.shared.uReflMaxLod.value = Math.floor(Math.log2(Math.min(rw, rh))) - 1;

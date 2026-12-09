@@ -486,8 +486,8 @@ void S(vec2 uv, float h, out vec3 col, out float rough, out float ao){
   float sl = slat(uv.y);
   float v = 0.50 * (0.86 + 0.22 * fbm01(uv * 3.0, ivec2(3), 4, 911));
   col = vec3(v);
-  float rn = 0.6 * fbm01(uv * 5.0, ivec2(5), 5, 912) + 0.4 * fbm01(uv * 22.0, ivec2(22), 3, 913) + 0.20 * (1.0 - sl);
-  float r = smoothstep(0.66, 0.70, rn);
+  float rn = 0.78 * fbm01(uv * 4.0, ivec2(4), 5, 912) + 0.14 * fbm01(uv * 22.0, ivec2(22), 3, 913) + 0.16 * (1.0 - sl);
+  float r = smoothstep(0.66, 0.71, rn);
   float streak = smoothstep(0.55, 0.82, fbm01(vec2(uv.x * 40.0, uv.y * 1.0), ivec2(40, 1), 4, 914));
   col = mix(col, vec3(0.115, 0.10, 0.08), streak * 0.5);
   col = mix(col, vec3(0.09, 0.08, 0.065), (1.0 - smoothstep(0.0, 0.5, sl)) * 0.75);

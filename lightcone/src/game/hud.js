@@ -106,7 +106,7 @@ export class Hud {
     const qs = $('m-q');
     for (const [k, label] of [['low', '低'], ['medium', '中'], ['high', '高'], ['ultra', '极致']]) {
       const b = document.createElement('button'); b.className = 'q' + (k === qName ? ' on' : ''); b.textContent = label;
-      b.addEventListener('click', (e) => { e.stopPropagation(); if (k !== qName) { location.hash = 'q-' + k; location.reload(); } });
+      b.addEventListener('click', (e) => { e.stopPropagation(); if (k !== qName) { try { location.hash = 'q-' + k; location.reload(); } catch (err) { /* sandboxed */ } } });
       qs.appendChild(b);
     }
     this.marks = [];

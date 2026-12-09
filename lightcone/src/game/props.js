@@ -112,18 +112,27 @@ export function buildSled(b, M) {
 // First-person carbine. Local frame: -z forward, +y up, origin near the grip.
 export function buildGun(b, M) {
   const o = { collide: false, bake: false, edge: 0.2 };
-  const G = [0.16, 0.16, 0.17], T = [0.33, 0.29, 0.21];
-  b.box(-0.030, -0.035, -0.30, 0.030, 0.045, 0.16, M.paintmetal, { ...o, tint: G });    // receiver
-  b.box(-0.026, 0.045, -0.26, 0.026, 0.060, 0.10, M.rubber, o);                         // top rail
-  b.box(-0.034, -0.030, -0.62, 0.034, 0.040, -0.30, M.paintmetal, { ...o, tint: T });   // handguard
-  for (let i = 0; i < 5; i++) b.box(-0.036, -0.012, -0.58 + i * 0.058, 0.036, 0.018, -0.552 + i * 0.058, M.rubber, o);
-  b.cylinder(0, 0.012, -0.86, -0.62, 0.013, M.rubber, { ...o, axis: 'z' });             // barrel
-  b.cylinder(0, 0.012, -0.95, -0.86, 0.021, M.galv, { ...o, axis: 'z' });               // muzzle device
-  b.box(-0.022, -0.21, -0.02, 0.022, -0.035, 0.05, M.rubber, o);                        // grip
-  b.box(-0.024, -0.25, -0.20, 0.024, -0.035, -0.12, M.paintmetal, { ...o, tint: G });   // magazine
-  b.box(-0.028, -0.045, 0.16, 0.028, 0.035, 0.42, M.paintmetal, { ...o, tint: T });     // stock
-  b.box(-0.032, -0.075, 0.40, 0.032, 0.045, 0.44, M.rubber, o);
-  b.box(-0.020, 0.060, -0.20, 0.020, 0.098, -0.02, M.rubber, o);                        // optic body
-  b.box(-0.024, 0.098, -0.21, 0.024, 0.104, -0.01, M.galv, o);
-  b.box(-0.006, 0.060, -0.60, 0.006, 0.085, -0.58, M.rubber, o);                        // front sight
+  const G = [0.10, 0.10, 0.11], T = [0.30, 0.27, 0.20], K = [0.06, 0.06, 0.065];
+  b.box(-0.026, -0.040, -0.26, 0.026, 0.040, 0.16, M.paintmetal, { ...o, tint: G });           // receiver
+  b.box(-0.022, 0.040, -0.24, 0.022, 0.052, 0.12, M.paintmetal, { ...o, tint: K });             // top rail
+  for (let i = 0; i < 9; i++) b.box(-0.022, 0.052, -0.235 + i * 0.04, 0.022, 0.058, -0.215 + i * 0.04, M.paintmetal, { ...o, tint: K, skip: 'y' });
+  b.cylinder(0, 0.004, -0.60, -0.26, 0.031, M.paintmetal, { ...o, axis: 'z', tint: T });        // handguard
+  b.box(-0.012, 0.030, -0.60, 0.012, 0.046, -0.26, M.paintmetal, { ...o, tint: K, skip: 'y' });
+  for (let i = 0; i < 4; i++) b.box(-0.033, -0.006, -0.56 + i * 0.075, 0.033, 0.014, -0.52 + i * 0.075, M.rubber, o);   // vents
+  b.cylinder(0, 0.004, -0.83, -0.60, 0.0115, M.paintmetal, { ...o, axis: 'z', tint: K });       // barrel
+  b.cylinder(0, 0.004, -0.93, -0.83, 0.019, M.paintmetal, { ...o, axis: 'z', tint: K });        // muzzle brake
+  b.cylinder(0, 0.004, -0.905, -0.885, 0.0215, M.rubber, { ...o, axis: 'z' });
+  b.box(-0.019, -0.19, -0.005, 0.019, -0.040, 0.048, M.rubber, o);                              // grip
+  b.box(-0.021, -0.24, -0.185, 0.021, -0.040, -0.115, M.paintmetal, { ...o, tint: K });         // magazine
+  b.box(-0.016, -0.075, -0.10, 0.016, -0.040, -0.005, M.paintmetal, { ...o, tint: K });         // trigger guard
+  b.cylinder(0, 0.0, 0.16, 0.36, 0.021, M.paintmetal, { ...o, axis: 'z', tint: K });            // buffer tube
+  b.box(-0.022, -0.085, 0.24, 0.022, 0.030, 0.43, M.paintmetal, { ...o, tint: T });             // stock
+  b.box(-0.025, -0.090, 0.43, 0.025, 0.034, 0.445, M.rubber, o);
+  b.cylinder(0, 0.098, -0.22, 0.02, 0.019, M.paintmetal, { ...o, axis: 'z', tint: K });         // scope tube
+  b.cylinder(0, 0.098, -0.30, -0.22, 0.026, M.paintmetal, { ...o, axis: 'z', tint: K });        // objective bell
+  b.cylinder(0, 0.098, 0.02, 0.07, 0.024, M.rubber, { ...o, axis: 'z' });                       // eyepiece
+  b.box(-0.011, 0.058, -0.17, 0.011, 0.082, -0.14, M.paintmetal, { ...o, tint: K });            // ring mounts
+  b.box(-0.011, 0.058, -0.06, 0.011, 0.082, -0.03, M.paintmetal, { ...o, tint: K });
+  b.box(-0.014, 0.117, -0.11, 0.014, 0.128, -0.08, M.paintmetal, { ...o, tint: K });            // elevation turret
+  b.box(-0.004, 0.046, -0.595, 0.004, 0.075, -0.58, M.paintmetal, { ...o, tint: K });           // front sight
 }

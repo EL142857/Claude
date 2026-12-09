@@ -121,7 +121,7 @@ export class Glow {
     for (let i = 0; i < 48; i++) {
       const m = additive(new THREE.RawShaderMaterial({
         glslVersion: THREE.GLSL3, vertexShader: FLASH_VERT, fragmentShader: FLASH_FRAG, side: THREE.DoubleSide,
-        uniforms: { ...rel, uPos: { value: new THREE.Vector3() }, uSize: { value: 0.07 }, uAgeC: { value: 0 }, uColor: { value: new THREE.Vector3() }, uLife: { value: 1e4 }, uSeed: { value: i * 0.37 } },
+        uniforms: { ...rel, uPos: { value: new THREE.Vector3() }, uSize: { value: 0.028 }, uAgeC: { value: 0 }, uColor: { value: new THREE.Vector3() }, uLife: { value: 1e4 }, uSeed: { value: i * 0.37 } },
       }));
       const mesh = new THREE.Mesh(qg, m); mesh.frustumCulled = false; mesh.visible = false; mesh.renderOrder = 12;
       engine.scene.add(mesh);
