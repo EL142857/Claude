@@ -1,0 +1,192 @@
+// Frame orchestration: owns the renderer, shared uniforms, world mesh, sky, shadow maps,
+// mirror reflection pass and post chain.
+import * as THREE from 'three';
+import { generateMaterialTextures } from './texgen.js';
+import { bakeSky, makeSkyDome } from './sky.js';
+import { makeWorldMaterial, makeWorldGeometry } from './worldMaterial.js';
+import { SunShadow } from './shadow.js';
+import { Post } from './post.js';
+import { NUM_FLASH, NUM_HITS } from './chunks.glsl.js';
+import { buildMap } from '../world/map.js';
+import { bakeGI } from '../world/bake.js';
+import { REL } from '../physics/relativity.js';
+
+export const QUALITY = {
+  test:   { tex: 256,  sky: 128,  shadow: 1024, dynShadow: 512,  shadowQ: 1, pom: true,  msaa: 0, refl: true,  scale: 1.0, rays: 10, probe: 64 },
+  low:    { tex: 512,  sky: 512,  shadow: 2048, dynShadow: 1024, shadowQ: 1, pom: false, msaa: 0, refl: false, scale: 0.75, rays: 24, probe: 128 },
+  medium: { tex: 1024, sky: 1024, shadow: 4096, dynShadow: 1024, shadowQ: 1, pom: true,  msaa: 2, refl: true,  scale: 0.85, rays: 32, probe: 256 },
+  high:   { tex: 1024, sky: 1024, shadow: 4096, dynShadow: 2048, shadowQ: 2, pom: true,  msaa: 4, refl: true,  scale: 1.0, rays: 32, probe: 256 },
+  ultra:  { tex: 2048, sky: 2048, shadow: 8192, dynShadow: 2048, shadowQ: 2, pom: true,  msaa: 4, refl: true,  scale: 1.0, rays: 48, probe: 512 },
+};
+
+export class Engine {
+  constructor(canvas, quality) {
+    this.q = quality;
+    this.canvas = canvas;
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+    r.autoClear = false;
+    r.setPixelRatio(1);
+    r.debug.checkShaderErrors = true;
+    this.shaderErrors = [];
+    r.debug.onShaderError = (gl, prog, vs, fs) => {
+      const msg = (gl.getShaderInfoLog(vs) || '') + (gl.getShaderInfoLog(fs) || '') + (gl.getProgramInfoLog(prog) || '');
+      this.shaderErrors.push(msg); console.error('shader error', msg.slice(0, 1500));
+    };
+    this.scene = new THREE.Scene();          // main view
+    this.reflScene = new THREE.Scene();      // mirrored world for wet-ground reflections
+    this.viewScene = new THREE.Scene();      // first-person weapon
+    this.camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.08, 6000);
+    this.viewCamera = new THREE.PerspectiveCamera(52, 16 / 9, 0.02, 20);
+    this.sunDir = new THREE.Vector3(-0.50, 0.40, 0.66).normalize();
+    this.dynScale = 1;
+    this.frameMs = 16;
+    this.time = 0;
+  }
+
+  async init(progress) {
+    const r = this.renderer, q = this.q;
+    const step = (label, f) => { progress(label, f); return new Promise((res) => setTimeout(res, 0)); };
+
+    await step('生成程序化材质 · synthesising materials', 0.02);
+    this.tex = await generateMaterialTextures(r, q.tex, (f, name) => progress('生成程序化材质 · ' + name, 0.02 + f * 0.28));
+
+    await step('大气散射 · atmosphere', 0.32);
+    const sky = this.sky = bakeSky(r, { size: q.sky, sunDir: this.sunDir });
+
+    await step('构建场景 · building the yard', 0.40);
+    const data = this.mapData = buildMap();
+    this.info = data.info;
+
+    await step('全局光照烘焙 · baking global illumination', 0.44);
+    const env = { skyData: sky.skyData, skyW: sky.skyW, skyH: sky.skyH, sunDir: this.sunDir.toArray(), sunE: sky.sunE, groundAlbedo: [0.07, 0.07, 0.068], ambientE: sky.ambientE };
+    const bake = await bakeGI(data, env, { rays: q.rays, workerSrc: typeof __BAKE_WORKER__ !== 'undefined' ? __BAKE_WORKER__ : null, onProgress: (f) => progress('全局光照烘焙 · baking global illumination', 0.44 + f * 0.44) });
+    this.probes = bake.probes;
+
+    await step('阴影与反射 · shadows and reflections', 0.90);
+    const shadow = this.shadow = new SunShadow(this.sunDir, { x0: -86, x1: 86, y0: -0.5, y1: 20, z0: -68, z1: 64 }, q.shadow, q.dynShadow);
+    const zero4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, -1000, 0, -1));
+    const sunE = new THREE.Vector3().fromArray(sky.sunE);
+    const S = this.shared = {
+      uObsPos: { value: new THREE.Vector3() }, uBeta: { value: new THREE.Vector3() }, uGamma: { value: 1 }, uAberr: { value: 1 },
+      uSunDir: { value: this.sunDir }, uSunE: { value: sunE },
+      uShadowMat: { value: shadow.matrix }, uShadowMap: { value: shadow.staticRT.depthTexture }, uShadowDyn: { value: shadow.dynRT.depthTexture },
+      uShadowTexel: { value: shadow.texel }, uShadowSpan: { value: shadow.span }, uShadowDepth: { value: shadow.depth },
+      uEnvCube: { value: sky.cube }, uEnvMaxLod: { value: sky.maxLod }, uEnvBox: { value: 0 },
+      uEnvBoxMin: { value: new THREE.Vector3(-81, -0.2, -46) }, uEnvBoxMax: { value: new THREE.Vector3(81, 30, 46) }, uEnvPos: { value: new THREE.Vector3(0.37, 3, 0.29) },
+      uFlashPos: { value: zero4(NUM_FLASH) }, uFlashCol: { value: zero4(NUM_FLASH) },
+      uHits: { value: zero4(NUM_HITS) },
+      uFogColor: { value: new THREE.Vector3().fromArray(sky.fogColor) }, uFogSun: { value: new THREE.Vector3().fromArray(sky.fogSun) }, uFogDensity: { value: 0.00055 },
+      uRefl: { value: null }, uInvRes: { value: new THREE.Vector2(1, 1) }, uWet: { value: 0.50 }, uReflMaxLod: { value: 5 },
+      uC: { value: REL.c }, uDebug: { value: 0 },
+    };
+    const geo = this.worldGeo = makeWorldGeometry(data, bake.gi);
+    shadow.addStatic(geo);
+    shadow.renderStatic(r);
+    shadow.renderDynamic(r);
+
+    this.worldMat = makeWorldMaterial(S, this.tex, { pom: q.pom, shadowQ: q.shadowQ, useRefl: q.refl });
+    this.world = new THREE.Mesh(geo, this.worldMat); this.world.frustumCulled = false;
+    this.scene.add(this.world);
+    // sun disc radiance (clamped so the half-float buffer and the bloom stay sane)
+    const sunL = sunE.clone().multiplyScalar(1 / (Math.PI * 0.00465 * 0.00465)).clampScalar(0, 30000);
+    this.skyDome = makeSkyDome(S, sky.cube); this.skyDome.material.uniforms.uSunL.value.copy(sunL);
+    this.scene.add(this.skyDome);
+    if (q.refl) {
+      this.reflMat = makeWorldMaterial(S, this.tex, { pom: false, shadowQ: 0, reflect: true });
+      const m = new THREE.Mesh(geo, this.reflMat); m.frustumCulled = false; this.reflScene.add(m);
+      const sd = makeSkyDome(S, sky.cube); sd.material.uniforms.uMirror.value = -1; sd.material.uniforms.uSunL.value.copy(sunL);
+      this.reflScene.add(sd);
+    }
+
+    // local reflection probe: the yard as seen from its centre, at rest
+    await step('环境探针 · reflection probe', 0.95);
+    this.probeRT = new THREE.WebGLCubeRenderTarget(q.probe, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    this.probeCam = new THREE.CubeCamera(0.2, 4000, this.probeRT);
+    this.probeCam.position.copy(S.uEnvPos.value);
+    this.probeMat = makeWorldMaterial(S, this.tex, { pom: false, shadowQ: 1 });
+    this.captureProbe();
+
+    this.post = new Post(r, 4, 4, q.msaa);
+    this.resize();
+    await step('就绪 · ready', 1);
+  }
+
+  // Render the yard into the reflection cube from its centre, with relativity switched off.
+  captureProbe() {
+    const r = this.renderer, S = this.shared, sky = this.sky;
+    const save = { pos: S.uObsPos.value.clone(), beta: S.uBeta.value.clone(), gamma: S.uGamma.value, aberr: S.uAberr.value };
+    S.uObsPos.value.copy(this.probeCam.position); S.uBeta.value.set(0, 0, 0); S.uGamma.value = 1; S.uAberr.value = 0;
+    S.uEnvCube.value = sky.cube; S.uEnvMaxLod.value = sky.maxLod; S.uEnvBox.value = 0;
+    this.world.material = this.probeMat;
+    const ac = r.autoClear; r.autoClear = true;
+    this.probeCam.update(r, this.scene);
+    r.autoClear = ac;
+    this.world.material = this.worldMat;
+    S.uObsPos.value.copy(save.pos); S.uBeta.value.copy(save.beta); S.uGamma.value = save.gamma; S.uAberr.value = save.aberr;
+    S.uEnvCube.value = this.probeRT.texture; S.uEnvMaxLod.value = Math.log2(this.q.probe); S.uEnvBox.value = 1;
+  }
+
+  resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const cw = Math.max(2, Math.floor(this.canvas.clientWidth * dpr)), ch = Math.max(2, Math.floor(this.canvas.clientHeight * dpr));
+    this.renderer.setSize(cw, ch, false);
+    this.cw = cw; this.ch = ch;
+    this._allocate();
+    this.camera.aspect = this.viewCamera.aspect = cw / ch;
+    this.camera.updateProjectionMatrix(); this.viewCamera.updateProjectionMatrix();
+  }
+
+  _allocate() {
+    const s = this.q.scale * this.dynScale;
+    const w = Math.max(2, Math.round(this.cw * s)), h = Math.max(2, Math.round(this.ch * s));
+    if (this.post && (w !== this.post.w || h !== this.post.h)) {
+      this.post.resize(w, h);
+      if (this.q.refl) {
+        if (this.reflRT) this.reflRT.dispose();
+        const rw = Math.max(2, w >> 1), rh = Math.max(2, h >> 1);
+        this.reflRT = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+        this.shared.uRefl.value = this.reflRT.texture;
+        this.shared.uReflMaxLod.value = Math.floor(Math.log2(Math.min(rw, rh))) - 1;
+      }
+      this.shared.uInvRes.value.set(1 / w, 1 / h);
+    }
+  }
+
+  // Observer state: eye position, velocity (world frame) and view orientation (observer frame).
+  setObserver(pos, vel, quat) {
+    const S = this.shared, c = REL.c;
+    S.uObsPos.value.copy(pos);
+    S.uBeta.value.copy(vel).multiplyScalar(1 / c);
+    const b2 = Math.min(S.uBeta.value.lengthSq(), 0.999999);
+    S.uGamma.value = 1 / Math.sqrt(1 - b2);
+    S.uC.value = c;
+    this.camera.position.copy(pos); this.camera.quaternion.copy(quat); this.camera.updateMatrixWorld(true);
+  }
+
+  render(dt) {
+    const r = this.renderer;
+    this.time += dt;
+    this.shadow.renderDynamic(r);
+    if (this.q.refl && this.reflRT) {
+      r.setRenderTarget(this.reflRT); r.clear(true, true, false);
+      r.render(this.reflScene, this.camera);
+    }
+    r.setRenderTarget(this.post.sceneRT); r.clear(true, true, false);
+    r.render(this.scene, this.camera);
+    if (this.viewScene.children.length) { r.clearDepth(); r.render(this.viewScene, this.viewCamera); }
+    r.setRenderTarget(null);
+    this.post.render(dt, this.time);
+  }
+
+  // Dynamic resolution: nudge the internal scale to hold the frame-time budget.
+  adapt(frameMs) {
+    this.frameMs += (frameMs - this.frameMs) * 0.05;
+    this._acc = (this._acc || 0) + 1;
+    if (this._acc < 45) return;
+    this._acc = 0;
+    let s = this.dynScale;
+    if (this.frameMs > 22 && s > 0.5) s = Math.max(0.5, s - 0.1);
+    else if (this.frameMs < 13.5 && s < 1) s = Math.min(1, s + 0.05);
+    if (s !== this.dynScale) { this.dynScale = s; this._allocate(); }
+  }
+}

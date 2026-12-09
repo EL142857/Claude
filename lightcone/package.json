@@ -1,0 +1,19 @@
+{
+  "name": "lightcone",
+  "version": "1.0.0",
+  "description": "Relativistic first-person shooter with fully procedural photoreal materials",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.mjs",
+    "serve": "node build.mjs --serve"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  },
+  "type": "module",
+  "private": true
+}
