@@ -19,9 +19,10 @@ uniform mat4 uModel;
 uniform vec3 uPropBeta;      // velocity / c of the whole object (zero for slow things)
 uniform vec3 uPropCenter;    // its centre at the present world time
 #endif
-out vec3 vWorld; out vec3 vNormal; out vec2 vUv; flat out float vMat; out vec3 vTint; out vec2 vSpan; out vec4 vGI;
+out vec3 vWorld; out vec3 vLocal; out vec3 vNormal; out vec2 vUv; flat out float vMat; out vec3 vTint; out vec2 vSpan; out vec4 vGI;
 void main(){
   vec3 p = position, n = normal;
+  vLocal = position;
 #ifdef PROP
   p = (uModel * vec4(position, 1.0)).xyz; n = mat3(uModel) * normal;
   float b2 = dot(uPropBeta, uPropBeta);
@@ -63,7 +64,7 @@ uniform float uPropVis;
 uniform vec3 uPropBeta;
 uniform vec3 uPropEmis;
 #endif
-in vec3 vWorld; in vec3 vNormal; in vec2 vUv; flat in float vMat; in vec3 vTint; in vec2 vSpan; in vec4 vGI;
+in vec3 vWorld; in vec3 vLocal; in vec3 vNormal; in vec2 vUv; flat in float vMat; in vec3 vTint; in vec2 vSpan; in vec4 vGI;
 layout(location = 0) out vec4 outColor;
 
 mat3 cotangentFrame(vec3 N, vec3 p, vec2 uv){
@@ -156,7 +157,13 @@ void main(){
   albedo = mix(albedo, albedo * vTint * 2.0, paint);
 
   float up = max(Ng.y, 0.0), vert = 1.0 - abs(Ng.y);
+#ifdef PROP
+  vec3 wp = vLocal; vec3 Nl = normalize(cross(dFdx(vLocal), dFdy(vLocal)));
+  vec2 wuv = abs(Nl.y) > 0.5 ? wp.xz : vec2(wp.x + wp.z, wp.y);
+#else
+  vec3 wp = vWorld;
   vec2 wuv = abs(Ng.y) > 0.5 ? vWorld.xz : vec2(vWorld.x + vWorld.z, vWorld.y);
+#endif
   vec4 d1 = texture(tDetail, wuv * 0.047);
   vec4 d2 = texture(tDetail, wuv * 0.0117 + 0.37);
   // break up tiling with large soft variation
@@ -178,8 +185,11 @@ void main(){
   glassK = 0.0;
 #endif
   float splash = vert * (1.0 - smoothstep(0.0, 0.45 + 0.6 * d1.a, vWorld.y + (d1.r - 0.5) * 0.35)) * step(vSpan.x, 0.3);
-  float dTop = vSpan.y - vWorld.y;
-  float stn = texture(tDetail, vec2((vWorld.x + vWorld.z) * 0.29, vWorld.y * 0.031)).b;
+#ifdef PROP
+  splash = 0.0;
+#endif
+  float dTop = vSpan.y - wp.y;
+  float stn = texture(tDetail, vec2((wp.x + wp.z) * 0.29, wp.y * 0.031)).b;
   float streak = vert * smoothstep(0.42, 0.78, stn) * exp(-dTop * 0.45) * step(1.4, vSpan.y - vSpan.x);
 #ifdef PROP
   float occl = 0.0;
@@ -187,6 +197,9 @@ void main(){
   float occl = 1.0 - smoothstep(0.10, 0.70, vGI.a);
 #endif
   float dust = up * smoothstep(0.35, 0.8, d1.a) * step(0.25, vWorld.y) * 0.5;
+#ifdef PROP
+  dust *= 0.4;
+#endif
   float dirt = clamp(splash * 0.75 + streak * 0.6 + occl * d1.r * 0.7 + dust, 0.0, 1.0) * glassK;
   albedo = mix(albedo, mix(vec3(0.070, 0.058, 0.044), vec3(0.16, 0.14, 0.115), dust), dirt * 0.62);
   rough = mix(rough, 0.93, dirt * 0.6);
@@ -194,6 +207,9 @@ void main(){
   // ground: paint and standing water
   float puddle = 0.0, wet = 0.0;
   bool isGround = up > 0.9 && vWorld.y < 0.3 && (mi == ${MAT.asphalt} || mi == ${MAT.slab});
+#ifdef PROP
+  isGround = false;
+#endif
   if (isGround) {
     if (mi == ${MAT.asphalt}) {
       vec4 mk = markings(vWorld.xz);
@@ -264,7 +280,7 @@ void main(){
 #endif
   col += envCol * envW;
 #ifdef PROP
-  col += uPropEmis * step(0.5, paint) * step(0.999, vTint.r + 0.5);
+  if (mi == ${MAT.window}) col += uPropEmis;
 #endif
 #ifndef VIEWMODEL
   col = applyFog(col, vWorld);

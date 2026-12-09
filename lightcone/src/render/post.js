@@ -21,7 +21,10 @@ void main(){
   sh = max(sh, 0.0);
   // the shifted colour can leave the sRGB gamut: keep some of its luminance as white rather than clipping to black
   vec3 col = mix(rgb * D4, sh, uDoppler);
-  col *= mix(1.0 / D4, 1.0, uBeam);
+  // searchlight effect: uBeam = 1 keeps the physical brightness change, lower values compress it
+  // (0 leaves only the colour shift)
+  float l0 = dot(rgb, vec3(0.2126, 0.7152, 0.0722)), l1 = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col *= pow(clamp(l1 / max(l0, 1e-5), 1e-4, 1e4), uBeam - 1.0);
   o = vec4(min(col, vec3(4000.0)), 1.0);
   if (any(isnan(o)) || any(isinf(o))) o = vec4(0.0, 0.0, 0.0, 1.0);
 }`;
@@ -58,14 +61,23 @@ void main(){
 const ADAPT = /* glsl */`
 in vec2 vUv; out vec4 o; uniform sampler2D tSrc; uniform sampler2D tPrev; uniform float uRate; uniform float uKey; uniform vec2 uRange;
 void main(){
-  float sum = 0.0, wsum = 0.0;
+  // log-average luminance, centre weighted, ignoring what is black next to the rest of the frame
+  // (near c the whole world is squeezed into a bright disc ahead and the surround goes dark)
+  float am = 0.0, wa = 0.0;
   for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) {
     vec2 uv = (vec2(float(i), float(j)) + 0.5) / 8.0;
-    vec3 c = texture(tSrc, uv).rgb;
-    float w = 1.0 - 0.6 * length(uv - 0.5);        // centre weighted
-    sum += log(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4)) * w; wsum += w;
+    float w = 1.0 - 0.6 * length(uv - 0.5);
+    am += min(dot(texture(tSrc, uv).rgb, vec3(0.2126, 0.7152, 0.0722)), 2000.0) * w; wa += w;
   }
-  float target = clamp(uKey / exp(sum / wsum), uRange.x, uRange.y);
+  am /= wa;
+  float sum = 0.0, wsum = 1e-4;
+  for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) {
+    vec2 uv = (vec2(float(i), float(j)) + 0.5) / 8.0;
+    float l = min(dot(texture(tSrc, uv).rgb, vec3(0.2126, 0.7152, 0.0722)), 2000.0);
+    float w = (1.0 - 0.6 * length(uv - 0.5)) * smoothstep(0.015 * am, 0.15 * am, l);
+    sum += log(max(l, 1e-4)) * w; wsum += w;
+  }
+  float target = clamp(uKey / max(exp(sum / wsum), 1e-4), uRange.x, uRange.y);
   float prev = texture(tPrev, vec2(0.5)).r;
   float e = prev <= 0.0 ? target : exp(mix(log(prev), log(target), uRate));
   o = vec4(e, e, e, 1.0);
@@ -108,12 +120,12 @@ export class Post {
   constructor(renderer, w, h, msaa) {
     this.renderer = renderer;
     const lut = makeDopplerLUT();
-    this.params = { doppler: 1, beam: 1, bloom: 0.045, key: 0.19, expBias: 1.0, minExp: 0.004, maxExp: 6.0, hurt: 0 };
+    this.params = { doppler: 1, beam: 0.4, bloom: 0.045, key: 0.19, expBias: 1.0, minExp: 0.004, maxExp: 0.9, hurt: 0 };
     this.matGrade = fsMaterial(GRADE, { tScene: { value: null }, tLUT: { value: lut.tex }, uAinv: { value: lut.ainv }, uDoppler: { value: 1 }, uBeam: { value: 1 } });
     this.matDown = fsMaterial(DOWN, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
     this.matUp = fsMaterial(UP, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() } });
     this.matUp.blending = THREE.CustomBlending; this.matUp.blendSrc = THREE.OneFactor; this.matUp.blendDst = THREE.OneFactor; this.matUp.transparent = true;
-    this.matAdapt = fsMaterial(ADAPT, { tSrc: { value: null }, tPrev: { value: null }, uRate: { value: 1 }, uKey: { value: 0.19 }, uRange: { value: new THREE.Vector2(0.004, 6) } });
+    this.matAdapt = fsMaterial(ADAPT, { tSrc: { value: null }, tPrev: { value: null }, uRate: { value: 1 }, uKey: { value: 0.19 }, uRange: { value: new THREE.Vector2(0.004, 0.9) } });
     this.matComp = fsMaterial(COMPOSITE, { tScene: { value: null }, tBloom: { value: null }, tExp: { value: null }, uBloom: { value: 0.045 }, uTime: { value: 0 }, uExpBias: { value: 1 }, uRes: { value: new THREE.Vector2() }, uHurt: { value: 0 } });
     const one = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.expA = one(); this.expB = one();
