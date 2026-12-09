@@ -88,6 +88,7 @@ const HTML = `
     <div><kbd>B</kbd> 多普勒变色 &nbsp; <kbd>N</kbd> 前灯效应（压缩/物理/关）&nbsp; <kbd>R</kbd> 重生</div>
     <div><kbd>方向键</kbd> 转视角 &nbsp; <kbd>F</kbd> 开火（无鼠标锁定时）&nbsp; <kbd>H</kbd> 本页</div>
   </div>
+  <p style="font-size:13px;opacity:.8"><b>触屏 / iPad：</b>左半屏按住拖动 = 摇杆移动；右半屏滑动 = 瞄准；右下角 <kbd>开火</kbd><kbd>跳</kbd><kbd>档±</kbd><kbd>镜</kbd>；顶部一排按钮切换弹种、参考系、时空图、慢动作等。建议横屏。</p>
   <div class="row"><button id="m-start">点击开始</button><span class="lbl">画质</span><span id="m-q"></span></div>
   <div class="note">所有表面材质、天空、光照都在启动时由程序现场生成，没有使用任何图片贴图。画质档位切换会重新加载。</div>
 </div></div>`;

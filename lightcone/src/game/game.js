@@ -9,6 +9,7 @@ import { Glow } from './tracers.js';
 import { Clock } from './displays.js';
 import { Sound } from './audio.js';
 import { Hud } from './hud.js';
+import { initTouch } from './touch.js';
 import { NUM_FLASH, NUM_HITS } from '../render/chunks.glsl.js';
 
 const AMMO = [
@@ -288,8 +289,27 @@ export function startGame(engine, params) {
     try { const p = canvas.requestPointerLock && canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* sandboxed: drag to look instead */ }
   };
   hud.el.menu.addEventListener('click', play);
+  // touch: the on-screen controls appear the first time the screen is touched
+  const touch = { mx: 0, mz: 0, fire: false, jump: false, ads: false };
+  const ui = document.getElementById('ui');
+  const pad = initTouch(ui, {
+    state: touch,
+    look: (dx, dy) => { if (!G.paused) { const k = 0.0046 * (1 - 0.55 * G.ads); player.look(dx * k, dy * k); } },
+    key: (code) => {
+      if (G.paused) return;
+      if (code === 'Ammo') { G.ammo = (G.ammo + 1) % AMMO.length; sound.click(); hud.banner('弹种：' + AMMO[G.ammo].name, 1200); }
+      else if (toggles[code]) toggles[code]();
+    },
+  });
+  const isTouch = () => ui.classList.contains('touch');
+  window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' && !isTouch()) ui.classList.add('touch');
+    else if (e.pointerType === 'mouse' && isTouch()) { ui.classList.remove('touch'); pad.release(); }
+  }, { passive: true, capture: true });
+  window.addEventListener('touchstart', () => { if (!isTouch()) ui.classList.add('touch'); }, { passive: true, capture: true });
+  if (navigator.maxTouchPoints > 1 && !window.matchMedia('(pointer: fine)').matches) ui.classList.add('touch');
   canvas.addEventListener('mousedown', (e) => {
-    if (G.paused) return;
+    if (G.paused || isTouch()) return;
     if (!locked) { try { const p = canvas.requestPointerLock && canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (err) { /* ignore */ } lookDrag = true; }
     if (e.button === 0) mouseDown = true; if (e.button === 2) rmb = true;
   });
@@ -319,7 +339,7 @@ export function startGame(engine, params) {
     KeyB: () => { const p = engine.post.params; p.doppler = p.doppler ? 0 : 1; hud.banner(p.doppler ? '多普勒变色：开' : '多普勒变色：关'); },
     KeyN: () => { const p = engine.post.params; p.beam = p.beam === 0.4 ? 1 : p.beam === 1 ? 0 : 0.4; hud.banner(p.beam === 1 ? '前灯效应：物理真实（亮度 ∝ D⁴）' : p.beam ? '前灯效应：压缩显示（亮度 ∝ D^1.6，便于观察）' : '前灯效应：关'); },
     KeyR: () => { player.respawn(G.t); hud.banner('已回到出生点'); },
-    KeyH: () => { G.paused = true; hud.menu(true); if (document.exitPointerLock) document.exitPointerLock(); },
+    KeyH: () => { G.paused = true; hud.menu(true); pad.release(); if (document.exitPointerLock) document.exitPointerLock(); },
   };
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
@@ -337,10 +357,10 @@ export function startGame(engine, params) {
   function simulate(dtWorld) {
     const n = Math.max(1, Math.ceil(dtWorld / (1 / 120)));
     const dt = dtWorld / n;
-    input.mx = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-    input.mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
-    input.jump = keys.has('Space'); input.boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const firing = mouseDown || keys.has('KeyF');
+    input.mx = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.mx;
+    input.mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.mz;
+    input.jump = keys.has('Space') || touch.jump; input.boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const firing = mouseDown || keys.has('KeyF') || touch.fire;
     for (let i = 0; i < n; i++) {
       eye0.copy(player.eye);
       const g = player.gamma;
@@ -386,7 +406,7 @@ export function startGame(engine, params) {
     const t = G.t, c = REL.c;
     eyeV.copy(player.eye);
     obsVel.copy(G.ownView ? player.vel : ZERO);
-    G.ads += ((rmb ? 1 : 0) - G.ads) * Math.min(1, dtReal * 12);
+    G.ads += ((rmb || touch.ads ? 1 : 0) - G.ads) * Math.min(1, dtReal * 12);
     const fov = 70 - 34 * G.ads;
     if (Math.abs(engine.camera.fov - fov) > 0.01) { engine.camera.fov = fov; engine.camera.updateProjectionMatrix(); }
     engine.setObserver(eyeV, obsVel, player.quat);

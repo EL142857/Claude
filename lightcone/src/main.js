@@ -7,6 +7,8 @@ const hashQ = (location.hash.match(/^#q-(\w+)/) || [])[1];
 // default preset: high on discrete-class GPUs, medium where the renderer string says integrated / software
 function guessQuality() {
   try {
+    // phones and tablets: lighter preset (memory limits are tight and there is no way to see the frame time first)
+    if (navigator.maxTouchPoints > 1 && !window.matchMedia('(pointer: fine)').matches) return 'low';
     const gl = document.createElement('canvas').getContext('webgl2');
     const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
     const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';

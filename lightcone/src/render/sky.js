@@ -158,20 +158,24 @@ export function bakeSky(renderer, { size = 1024, sunDir, turbidity = 2.6, cover 
 
   // blurred equirect read-back for the GI bake; one extra pixel row holds the sun colour
   const W = 64, H = 32;
-  const rt = new THREE.WebGLRenderTarget(W, H + 1, { type: THREE.FloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  const rt = new THREE.WebGLRenderTarget(W, H + 1, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   const m2 = fsMaterial(SKY_FN + /* glsl */`
     in vec2 vUv; out vec4 o; uniform samplerCube uCube; uniform float uLod; uniform float uI0; uniform float uRows;
+    // shared-exponent encoding, so the read-back works on 8-bit targets (float read-back is not universal)
+    vec4 rgbe(vec3 c){ float m = max(max(c.r, c.g), max(c.b, 1e-6)); float e = ceil(log2(m)); return vec4(c / exp2(e), (e + 128.0) / 255.0); }
     void main(){
       float row = floor(vUv.y * (uRows + 1.0));
-      if (row >= uRows) { o = vec4(sunTransmittance() * uI0, 1.0); return; }
+      if (row >= uRows) { o = rgbe(sunTransmittance() * uI0); return; }
       float v = (row + 0.5) / uRows;              // 0 = zenith
       float th = v * PI, ph = vUv.x * 2.0 * PI;
       vec3 d = vec3(sin(th) * cos(ph), cos(th), sin(th) * sin(ph));
-      o = vec4(textureLod(uCube, d, uLod).rgb, 1.0);
+      o = rgbe(textureLod(uCube, d, uLod).rgb);
     }`, { ...uniforms, uCube: { value: cube.texture }, uLod: { value: Math.max(0, maxLod - 4) }, uRows: { value: H } });
   fsRender(renderer, m2, rt);
+  const raw = new Uint8Array(W * (H + 1) * 4);
+  renderer.readRenderTargetPixels(rt, 0, 0, W, H + 1, raw);
   const buf = new Float32Array(W * (H + 1) * 4);
-  renderer.readRenderTargetPixels(rt, 0, 0, W, H + 1, buf);
+  for (let i = 0; i < raw.length; i += 4) { const k = Math.pow(2, raw[i + 3] - 128) / 255; buf[i] = raw[i] * k; buf[i + 1] = raw[i + 1] * k; buf[i + 2] = raw[i + 2] * k; }
   m2.dispose(); rt.dispose();
   const skyData = new Float32Array(W * H * 3);
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
