@@ -17,7 +17,7 @@ import { Lamp } from './lamp.js';
 
 const PX = -Math.PI / 2, NX = Math.PI / 2, PZ = Math.PI;      // yaw facing +x, -x, +z
 const STEPS = [
-  { id: 'lobby', short: '大厅', title: '大厅', text: '沿橙色跑道走进 01 号试验道。脚下的刻度是米。', cp: [-13, 0, PX] },
+  { id: 'lobby', short: '大厅', title: '大厅', text: '穿过正前方的闸门，走进 01 号试验道。跑道上的刻度是米。', cp: [-13, 0, PX] },
   { id: '1A', short: '1A', title: '01 · 色锁 A', text: '墙上的信号灯发红光，闸门只认绿光。朝着灯跑，把它"跑绿"，再穿过黄色扫描拱门。', hint: '提示：迎着光源跑，波长变短。大约 0.15–0.22c。', cp: [4, 0, PX] },
   { id: '1B', short: '1B', title: '01 · 色锁 B', text: '还是红灯。这道闸门要蓝光。', hint: '提示：比上一道更快，大约 0.29–0.35c。', cp: [40, 0, PX] },
   { id: '1C', short: '1C', title: '01 · 色锁 C', text: '这盏灯发的是红外线，站着看它是黑的。把它跑进可见光：闸门要橙红色。', hint: '提示：大约 0.42–0.47c。', cp: [76, 0, PX] },
@@ -262,7 +262,7 @@ export function startLab(engine, lab, params) {
   }
 
   // ------------------------------------------------------------------ presentation
-  const eye = new THREE.Vector3(), ZERO = new THREE.Vector3(), _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _e = new THREE.Euler();
+  const eye = new THREE.Vector3(), ZERO = new THREE.Vector3(), _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _e = new THREE.Euler(), _e2 = new THREE.Vector3();
   const shutterAt = (ev, t) => { if (!ev) return 0; const d = t - ev.t; return d < -0.06 ? 0 : d < 0 ? 1 + d / 0.06 : d < 0.04 ? 1 : Math.max(0, 1 - (d - 0.04) / 0.3); };
 
   function present(dtReal) {
@@ -301,10 +301,10 @@ export function startLab(engine, lab, params) {
       const f = Math.max(0, 1 - (player.tau - G.carry.tau0) / G.carry.st.life);
       const cam = engine.camera, vc = engine.viewCamera;
       vc.position.copy(cam.position); vc.quaternion.copy(cam.quaternion); vc.updateMatrixWorld(true);
-      _m.makeTranslation(0.21, -0.17 + Math.sin(player.bob) * 0.004, -0.46); _e.set(0.25, 0.3, -0.35); _m2.makeRotationFromEuler(_e); _m.multiply(_m2);
+      _m.makeTranslation(0.25, -0.2 + Math.sin(player.bob) * 0.004, -0.52); _e.set(0.25, 0.3, -0.35); _m2.makeRotationFromEuler(_e); _m.multiply(_m2); _m.scale(_e2.set(0.62, 0.62, 0.62));
       held.matrix.multiplyMatrices(cam.matrixWorld, _m); held.light(eye.x, eye.y, eye.z, 0.7);
       const flick = f < 0.25 ? 0.6 + 0.4 * Math.sin(t * 40) : 1;
-      held.u.uPropEmis.value.set(f > 0.5 ? 2 : 12, f > 0.5 ? 9 : f > 0.25 ? 7 : 1.2, f > 0.5 ? 7 : 0.6).multiplyScalar(flick * (0.5 + 0.5 * f));
+      held.u.uPropEmis.value.set(f > 0.5 ? 2 : 12, f > 0.5 ? 9 : f > 0.25 ? 7 : 1.2, f > 0.5 ? 7 : 0.6).multiplyScalar(flick * (0.2 + 0.25 * f));
     }
     // countdown board: shows the reading it had when the light left it
     const stC = stations[2];

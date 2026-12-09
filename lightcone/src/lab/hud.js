@@ -59,6 +59,7 @@ const CSS = `
 #ui.touch #lh-speed { bottom: auto; top: 14px; min-width: 250px; } #ui.touch #lh-speed .big { font-size: 22px; }
 #ui.touch #lh-inst { bottom: auto; top: 118px; }
 #ui.touch #lh-clock { display: none; }
+#lh-speed .tc { display: none; } #ui.touch #lh-speed .tc { display: inline; } #ui.touch #lh-speed .kb { display: none; }
 #ui.touch #lh-obj { width: min(300px, 34vw); font-size: 12px; } #ui.touch #lh-banner { top: 36%; }
 #ui.touch #t-bar { left: auto; right: 14px; top: 14px; width: 250px; justify-content: flex-end; }
 `;
@@ -75,7 +76,7 @@ const HTML = (qName, steps) => `
 <div class="panel" id="lh-speed">
   <div><span class="big num" id="lh-beta">0.000</span> <span class="lbl">c</span> &nbsp; <span class="lbl">γ</span> <span class="num" id="lh-gamma">1.00</span></div>
   <div class="bar"><i id="lh-bar"></i><b id="lh-tick"></b></div>
-  <div class="lbl">巡航速度 <span class="num cyan" id="lh-cruise" style="font-size:13px">0.20c</span> · Q / E 或滚轮微调</div>
+  <div class="lbl">巡航速度 <span class="num cyan" id="lh-cruise" style="font-size:13px">0.20c</span> <span class="kb"> · Q / E 或滚轮微调</span><span class="tc"> · 右下角 速+ / 速−</span></div>
 </div>
 <div id="menu"><div class="box">
   <h1>光锥实验室</h1><div class="sub">LIGHTCONE LAB · c = 20 m/s · 速度即钥匙</div>

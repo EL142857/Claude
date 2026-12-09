@@ -92,6 +92,19 @@ export class Engine {
     };
     const geo = this.worldGeo = makeWorldGeometry(data, bake.gi);
     shadow.addStatic(geo);
+    if (L.indoor) {
+      // the shell behind the wall cladding is not modelled, so its collision boxes close the shadow map
+      const boxes = data.solids.filter((s) => s.kind === 0 && s.bake !== false && !s.emit && s.c === 1);
+      const pos = new Float32Array(boxes.length * 24), idx = new Uint32Array(boxes.length * 36);
+      const F = [0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3];
+      boxes.forEach((s, i) => {
+        for (let k = 0; k < 8; k++) pos.set([s.cx + (k & 1 ? s.hx : -s.hx), s.cy + (k & 2 ? s.hy : -s.hy), s.cz + (k & 4 ? s.hz : -s.hz)], i * 24 + k * 3);
+        for (let k = 0; k < 36; k++) idx[i * 36 + k] = i * 8 + F[k];
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+      shadow.addStatic(g);
+    }
     shadow.renderStatic(r);
     shadow.renderDynamic(r);
 
