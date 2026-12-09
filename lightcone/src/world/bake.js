@@ -149,11 +149,54 @@ export function makeSky(data, w, h) {
   };
 }
 
+// Luminaires: solids with an `emit` radiance. Each is sampled as a rectangle on its thinnest axis.
+function makeEmitters(S) {
+  const out = [];
+  for (const s of S) {
+    if (!s.emit) continue;
+    const thin = s.hy <= s.hx && s.hy <= s.hz ? 1 : s.hx <= s.hz ? 0 : 2;
+    const ext = [s.hx, s.hy, s.hz], cen = [s.cx, s.cy, s.cz];
+    const ua = thin === 0 ? 2 : 0, va = thin === 1 ? 2 : 1;
+    const nu = Math.min(4, Math.max(1, Math.round((2 * ext[ua]) / 1.5))), nv = Math.min(4, Math.max(1, Math.round((2 * ext[va]) / 1.5)));
+    const pts = [];
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+      const q = cen.slice();
+      q[ua] += ((i + 0.5) / nu * 2 - 1) * ext[ua]; q[va] += ((j + 0.5) / nv * 2 - 1) * ext[va];
+      pts.push(q);
+    }
+    const n = [0, 0, 0]; n[thin] = 1;
+    out.push({ cx: s.cx, cy: s.cy, cz: s.cz, n, thin, half: ext[thin], pts, dA: (4 * ext[ua] * ext[va]) / pts.length, emit: s.emit, range2: 30 * 30 });
+  }
+  return out;
+}
+
+// Irradiance-volume lookup (ambient cubes on a grid): irradiance on a surface with normal n near (x, y, z).
+export function volumeLookup(v, x, y, z, nx, ny, nz, out) {
+  const i = Math.max(0, Math.min(v.gx - 1, Math.round((x - v.x0) / v.cell)));
+  const j = Math.max(0, Math.min(v.gz - 1, Math.round((z - v.z0) / v.cell)));
+  const H = v.heights; let h = 0, bd = Infinity;
+  for (let k = 0; k < H.length; k++) { const d = Math.abs(H[k] - y); if (d < bd) { bd = d; h = k; } }
+  let o = ((h * v.gz + j) * v.gx + i) * 18;
+  for (let k = h - 1; v.data[o] < 0 && k >= 0; k--) o = ((k * v.gz + j) * v.gx + i) * 18;
+  const d = v.data;
+  if (d[o] < 0) return false;
+  const ax = nx * nx, ay = ny * ny, az = nz * nz;
+  const px = o + (nx > 0 ? 0 : 3), py = o + (ny > 0 ? 6 : 9), pz = o + (nz > 0 ? 12 : 15);
+  out[0] = ax * d[px] + ay * d[py] + az * d[pz];
+  out[1] = ax * d[px + 1] + ay * d[py + 1] + az * d[pz + 1];
+  out[2] = ax * d[px + 2] + ay * d[py + 2] + az * d[pz + 2];
+  return true;
+}
+
 // Gather irradiance at a point with normal n. Returns false if the point is buried in geometry.
+// Outdoors: sky + one bounce of sun. Indoors (env.volume / env.aoDist / emissive solids): direct light from
+// luminaires by explicit sampling, sky through openings, and bounces read from the irradiance volume.
 function makeShader(tracer, env, sky) {
   const [sx, sy, sz] = env.sunDir, sunE = env.sunE, amb = env.ambientE, gAlb = env.groundAlbedo;
-  const S = tracer.S, sk = [0, 0, 0];
+  const S = tracer.S, sk = [0, 0, 0], ev = [0, 0, 0];
+  const EM = makeEmitters(S), aoD = env.aoDist || 0, indoor = !!env.indoor;
   return (dirs, n, ox, oy, oz, nx, ny, nz, out) => {
+    const vol = env.volume || null;
     let tx, ty, tz;
     if (Math.abs(ny) < 0.99) { const l = Math.hypot(nz, nx); tx = nz / l; ty = 0; tz = -nx / l; } else { tx = 1; ty = 0; tz = 0; }
     const bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;
@@ -164,21 +207,48 @@ function makeShader(tracer, env, sky) {
       const t = tracer.trace(ox, oy, oz, dx, dy, dz, 400, false);
       if (t === Infinity) { sky(dx, dy, dz, sk); r += sk[0]; g += sk[1]; b += sk[2]; vis++; continue; }
       if (t === 0) { inside++; continue; }
+      if (aoD && t > aoD) vis++;
       const hi = tracer.hit;
+      if (hi >= 0 && S[hi].emit) continue;              // luminaires are sampled explicitly below
       const alb = hi === -2 ? gAlb : S[hi].albedo;
       const hnx = tracer.hnx, hny = tracer.hny, hnz = tracer.hnz;
+      const hx = ox + dx * t, hy = oy + dy * t, hz = oz + dz * t;
       const ndl = hnx * sx + hny * sy + hnz * sz;
-      let er = amb[0] * 0.45, eg = amb[1] * 0.45, eb = amb[2] * 0.45;
-      if (ndl > 0 && tracer.trace(ox + dx * t + hnx * 0.02, oy + dy * t + hny * 0.02, oz + dz * t + hnz * 0.02, sx, sy, sz, 400, true) === Infinity) {
+      let er, eg, eb;
+      if (indoor) {
+        if (vol && volumeLookup(vol, hx + hnx * 1.1, hy + hny * 1.1, hz + hnz * 1.1, hnx, hny, hnz, ev)) { er = ev[0]; eg = ev[1]; eb = ev[2]; }
+        else { er = amb[0]; eg = amb[1]; eb = amb[2]; }
+      } else { er = amb[0] * 0.45; eg = amb[1] * 0.45; eb = amb[2] * 0.45; }
+      if (ndl > 0 && tracer.trace(hx + hnx * 0.02, hy + hny * 0.02, hz + hnz * 0.02, sx, sy, sz, 400, true) === Infinity) {
         er += sunE[0] * ndl; eg += sunE[1] * ndl; eb += sunE[2] * ndl;
       }
       r += (alb[0] * er) / PI; g += (alb[1] * eg) / PI; b += (alb[2] * eb) / PI;
     }
     const w = PI / n;
-    out[0] = r * w; out[1] = g * w; out[2] = b * w; out[3] = vis / n;
+    r *= w; g *= w; b *= w;
+    for (let e = 0; e < EM.length; e++) {
+      const E = EM[e];
+      const cdx = E.cx - ox, cdy = E.cy - oy, cdz = E.cz - oz;
+      if (cdx * cdx + cdy * cdy + cdz * cdz > E.range2) continue;
+      const pts = E.pts, en = E.n;
+      for (let q = 0; q < pts.length; q++) {
+        let dx = pts[q][0] - ox, dy = pts[q][1] - oy, dz = pts[q][2] - oz;
+        const side = dx * en[0] + dy * en[1] + dz * en[2] > 0 ? -1 : 1;      // sample the face that looks at us
+        dx += en[0] * side * (E.half + 0.01); dy += en[1] * side * (E.half + 0.01); dz += en[2] * side * (E.half + 0.01);
+        const d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2);
+        const cosS = (nx * dx + ny * dy + nz * dz) / d; if (cosS <= 0) continue;
+        const cosE = Math.abs(en[0] * dx + en[1] * dy + en[2] * dz) / d;
+        if (tracer.trace(ox, oy, oz, dx / d, dy / d, dz / d, d - 0.02, true) !== Infinity) continue;
+        const f = (cosS * cosE * E.dA) / Math.max(d2, 0.5);
+        r += E.emit[0] * f; g += E.emit[1] * f; b += E.emit[2] * f;
+      }
+    }
+    out[0] = r; out[1] = g; out[2] = b; out[3] = vis / n;
     return inside < n * 0.6;
   };
 }
+
+export const faceCount = (nu, nv) => (nv < 0 ? nu + 1 : (nu + 1) * (nv + 1));
 
 // Bake faces [f0, f1). `faces` is a flat Int32Array of (start, nu, nv). Writes into gi (4 floats per
 // vertex, indexed relative to vBase). env: { skyData, skyW, skyH, sunDir, sunE, groundAlbedo, ambientE }.
@@ -189,6 +259,15 @@ export function bakeFaces(pos, nrm, faces, solids, env, f0, f1, gi, vBase, rays 
   const tmp = [0, 0, 0, 0];
   for (let fi = f0; fi < f1; fi++) {
     const start = faces[fi * 3], nu = faces[fi * 3 + 1], nv = faces[fi * 3 + 2];
+    if (nv < 0) {
+      // loose vertices (arbitrary meshes): positions are pre-offset sample points; buried ones are flagged for the caller
+      for (let i = 0; i <= nu; i++) {
+        const vi = start + i, v = vi * 3, o = (vi - vBase) * 4;
+        const ok = shade(set, rays, pos[v], Math.max(pos[v + 1], 0.004), pos[v + 2], nrm[v], nrm[v + 1], nrm[v + 2], tmp);
+        gi[o] = tmp[0]; gi[o + 1] = tmp[1]; gi[o + 2] = tmp[2]; gi[o + 3] = ok ? tmp[3] : -1;
+      }
+      continue;
+    }
     const w = nu + 1, cnt = w * (nv + 1);
     const valid = new Uint8Array(cnt);
     let cx = 0, cy = 0, cz = 0;
@@ -245,6 +324,40 @@ export function bakeProbes(solids, env, bounds) {
   return { data, gx, gz, cell, heights, x0: b.x0, z0: b.z0 };
 }
 
+// Indoor irradiance volume: ambient cubes on a grid, restricted to the given boxes. Each pass adds a bounce.
+export async function bakeVolume(solids, env, bounds, { cell = 2.5, heights = [1.2, 3.4, 5.8], boxes = [], passes = 3, rays = 12, onProgress = () => {} } = {}) {
+  const tracer = new Tracer(solids);
+  const b = bounds;
+  const gx = Math.ceil((b.x1 - b.x0) / cell) + 1, gz = Math.ceil((b.z1 - b.z0) / cell) + 1;
+  const mk = () => new Float32Array(gx * gz * heights.length * 18).fill(-1);
+  const set = hemisphereSet(rays), tmp = [0, 0, 0, 0];
+  const AX = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  const pts = [];
+  for (let h = 0; h < heights.length; h++) for (let j = 0; j < gz; j++) for (let i = 0; i < gx; i++) {
+    const x = b.x0 + i * cell, y = heights[h], z = b.z0 + j * cell;
+    if (!boxes.some((q) => x > q.min[0] + 0.3 && x < q.max[0] - 0.3 && y > q.min[1] && y < q.max[1] - 0.2 && z > q.min[2] + 0.3 && z < q.max[2] - 0.3)) continue;
+    if (tracer.trace(x, y, z, 0.31, 0.9, 0.3, 50, false) === 0) continue;      // inside a solid
+    pts.push([((h * gz + j) * gx + i) * 18, x, y, z]);
+  }
+  let prev = null;
+  const lenv = { ...env, volume: null };
+  for (let pass = 0; pass < passes; pass++) {
+    lenv.volume = prev ? { data: prev, gx, gz, cell, heights, x0: b.x0, z0: b.z0 } : null;
+    const shade = makeShader(tracer, lenv, makeSky(env.skyData, env.skyW, env.skyH));
+    const data = mk();
+    for (let k = 0; k < pts.length; k++) {
+      const [o, x, y, z] = pts[k];
+      for (let a = 0; a < 6; a++) {
+        shade(set, rays, x, y, z, AX[a][0], AX[a][1], AX[a][2], tmp);
+        data[o + a * 3] = tmp[0]; data[o + a * 3 + 1] = tmp[1]; data[o + a * 3 + 2] = tmp[2];
+      }
+      if (k % 400 === 399) { onProgress((pass + k / pts.length) / passes); await new Promise((r) => setTimeout(r, 0)); }
+    }
+    prev = data;
+  }
+  return { data: prev, gx, gz, cell, heights, x0: b.x0, z0: b.z0 };
+}
+
 export function flattenFaces(faces) {
   const out = new Int32Array(faces.length * 3);
   faces.forEach((f, i) => { out[i * 3] = f.start; out[i * 3 + 1] = f.nu; out[i * 3 + 2] = f.nv; });
@@ -256,6 +369,13 @@ export function flattenFaces(faces) {
 export async function bakeGI(geo, env, { rays = 32, workerSrc = null, onProgress = () => {} } = {}) {
   const N = geo.position.length / 3;
   const gi = new Float32Array(N * 4);
+  // indoor levels: an irradiance volume supplies the bounces (and lights moving objects afterwards)
+  if (env.indoor) {
+    const volume = await bakeVolume(geo.solids.filter((s) => s.bake), env, geo.info.bounds, { ...env.indoor, onProgress: (f) => onProgress(f * 0.2) });
+    env = { ...env, volume };
+    const outer = onProgress; onProgress = (f) => outer(0.2 + f * 0.8);
+  }
+  const position = geo.sample || geo.position;
   const faces = flattenFaces(geo.faces);
   const nf = geo.faces.length;
   const solids = geo.solids.filter((s) => s.bake);
@@ -268,7 +388,7 @@ export async function bakeGI(geo, env, { rays = 32, workerSrc = null, onProgress
       // split faces into chunks of roughly equal vertex count; more chunks than workers for balance
       const chunks = []; const per = Math.ceil(N / (workers * 6)); let f0 = 0, acc = 0;
       for (let f = 0; f < nf; f++) {
-        acc += (faces[f * 3 + 1] + 1) * (faces[f * 3 + 2] + 1);
+        acc += faceCount(faces[f * 3 + 1], faces[f * 3 + 2]);
         if (acc >= per || f === nf - 1) { chunks.push([f0, f + 1]); f0 = f + 1; acc = 0; }
       }
       let next = 0, finished = 0;
@@ -284,7 +404,7 @@ export async function bakeGI(geo, env, { rays = 32, workerSrc = null, onProgress
             finished++; onProgress(finished / chunks.length);
             feed(w);
           };
-          w.postMessage({ type: 'init', position: geo.position, normal: geo.normal, faces, solids, env, rays });
+          w.postMessage({ type: 'init', position, normal: geo.normal, faces, solids, env, rays });
         };
         const feed = (w) => {
           if (next >= chunks.length) { w.terminate(); if (--live === 0) resolve(); return; }
@@ -299,21 +419,55 @@ export async function bakeGI(geo, env, { rays = 32, workerSrc = null, onProgress
   if (!done) {
     const step = 96;
     for (let f = 0; f < nf; f += step) {
-      bakeFaces(geo.position, geo.normal, faces, solids, env, f, Math.min(nf, f + step), gi, 0, rays);
+      bakeFaces(position, geo.normal, faces, solids, env, f, Math.min(nf, f + step), gi, 0, rays);
       onProgress(Math.min(1, (f + step) / nf));
       await new Promise((r) => setTimeout(r, 0));
     }
   }
-  const probes = bakeProbes(solids, env, geo.info.bounds);
+  if (geo.sample) fillLoose(gi, geo.index);
+  const probes = env.volume || bakeProbes(solids, env, geo.info.bounds);
   return { gi, probes };
+}
+
+// Vertices that were buried in geometry (alpha < 0) take the mean of their valid triangle neighbours.
+function fillLoose(gi, index) {
+  const n = gi.length / 4;
+  for (let pass = 0; pass < 6; pass++) {
+    const acc = new Float32Array(n * 5); let changed = false;
+    for (let t = 0; t < index.length; t += 3) {
+      for (let k = 0; k < 3; k++) {
+        const v = index[t + k]; if (gi[v * 4 + 3] >= 0) continue;
+        for (let q = 1; q < 3; q++) {
+          const u = index[t + (k + q) % 3]; if (gi[u * 4 + 3] < 0) continue;
+          acc[v * 5] += gi[u * 4]; acc[v * 5 + 1] += gi[u * 4 + 1]; acc[v * 5 + 2] += gi[u * 4 + 2]; acc[v * 5 + 3] += gi[u * 4 + 3]; acc[v * 5 + 4]++;
+        }
+      }
+    }
+    for (let v = 0; v < n; v++) {
+      const c = acc[v * 5 + 4]; if (!c) continue;
+      gi[v * 4] = (acc[v * 5] / c) * 0.9; gi[v * 4 + 1] = (acc[v * 5 + 1] / c) * 0.9; gi[v * 4 + 2] = (acc[v * 5 + 2] / c) * 0.9; gi[v * 4 + 3] = (acc[v * 5 + 3] / c) * 0.9;
+      changed = true;
+    }
+    if (!changed) break;
+  }
+  for (let v = 0; v < n; v++) if (gi[v * 4 + 3] < 0) { gi[v * 4] = gi[v * 4 + 1] = gi[v * 4 + 2] = 0.05; gi[v * 4 + 3] = 0; }
 }
 
 // Nearest lookup of the ambient cube at a position. Fills 18 floats (6 directions x rgb).
 export function sampleProbe(p, x, y, z, out) {
   const i = Math.max(0, Math.min(p.gx - 1, Math.round((x - p.x0) / p.cell)));
   const j = Math.max(0, Math.min(p.gz - 1, Math.round((z - p.z0) / p.cell)));
-  const h = y > (p.heights[0] + p.heights[1]) / 2 ? 1 : 0;
-  const o = ((h * p.gz + j) * p.gx + i) * 18;
-  for (let k = 0; k < 18; k++) out[k] = p.data[o + k];
+  let h = 0, bd = Infinity;
+  for (let k = 0; k < p.heights.length; k++) { const d = Math.abs(p.heights[k] - y); if (d < bd) { bd = d; h = k; } }
+  let o = ((h * p.gz + j) * p.gx + i) * 18;
+  for (let k = h - 1; p.data[o] < 0 && k >= 0; k--) o = ((k * p.gz + j) * p.gx + i) * 18;
+  if (p.data[o] < 0) {
+    // empty cell (inside a wall): nearest filled neighbour on the same level
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+      const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= p.gx || jj >= p.gz) continue;
+      const q = ((h * p.gz + jj) * p.gx + ii) * 18; if (p.data[q] >= 0) { o = q; break; }
+    }
+  }
+  for (let k = 0; k < 18; k++) out[k] = Math.max(0, p.data[o + k]);
   return out;
 }

@@ -7,6 +7,7 @@ import { makeWorldMaterial, makeWorldGeometry } from './worldMaterial.js';
 import { SunShadow } from './shadow.js';
 import { Post } from './post.js';
 import { NUM_FLASH, NUM_HITS } from './chunks.glsl.js';
+import { MATERIALS } from './materials.glsl.js';
 import { buildMap } from '../world/map.js';
 import { bakeGI } from '../world/bake.js';
 import { REL } from '../physics/relativity.js';
@@ -43,27 +44,36 @@ export class Engine {
     this.time = 0;
   }
 
-  async init(progress) {
+  // level (optional): { data, sunDir, shadowBox, probes: [{ pos, min, max }], materials, wet, gloss, grime, vary, emit,
+  //   fog, groundAlbedo, indoor: { cell, heights, aoDist, ambient }, sunScale, label }. Without it the freight yard is built.
+  async init(progress, level = null) {
     const r = this.renderer, q = this.q;
+    const L = this.level = {
+      shadowBox: { x0: -86, x1: 86, y0: -0.5, y1: 20, z0: -68, z1: 64 }, probes: [{ pos: [0.37, 3, 0.29], min: [-81, -0.2, -46], max: [81, 30, 46] }],
+      materials: MATERIALS.slice(0, 15).map((m) => m.name), wet: 0.5, gloss: 0, grime: 1, vary: 1, emit: 0, fog: 0.00055, groundAlbedo: [0.07, 0.07, 0.068],
+      indoor: null, sunScale: 1, label: '构建场景 · building the yard', ...(level || {}),
+    };
+    if (L.sunDir) this.sunDir.fromArray(L.sunDir).normalize();
     const step = (label, f) => { progress(label, f); return new Promise((res) => setTimeout(res, 0)); };
 
     await step('生成程序化材质 · synthesising materials', 0.02);
-    this.tex = await generateMaterialTextures(r, q.tex, (f, name) => progress('生成程序化材质 · ' + name, 0.02 + f * 0.28));
+    this.tex = await generateMaterialTextures(r, q.tex, (f, name) => progress('生成程序化材质 · ' + name, 0.02 + f * 0.28), L.materials);
 
     await step('大气散射 · atmosphere', 0.32);
     const sky = this.sky = bakeSky(r, { size: q.sky, sunDir: this.sunDir });
 
-    await step('构建场景 · building the yard', 0.40);
-    const data = this.mapData = buildMap();
+    await step(L.label, 0.40);
+    const data = this.mapData = L.data || buildMap();
     this.info = data.info;
+    if (L.sunScale !== 1) sky.sunE = sky.sunE.map((v) => v * L.sunScale);
 
     await step('全局光照烘焙 · baking global illumination', 0.44);
-    const env = { skyData: sky.skyData, skyW: sky.skyW, skyH: sky.skyH, sunDir: this.sunDir.toArray(), sunE: sky.sunE, groundAlbedo: [0.07, 0.07, 0.068], ambientE: sky.ambientE };
+    const env = { skyData: sky.skyData, skyW: sky.skyW, skyH: sky.skyH, sunDir: this.sunDir.toArray(), sunE: sky.sunE, groundAlbedo: L.groundAlbedo, ambientE: L.indoor ? L.indoor.ambient : sky.ambientE, indoor: L.indoor, aoDist: L.indoor ? L.indoor.aoDist : 0 };
     const bake = await bakeGI(data, env, { rays: q.rays, workerSrc: typeof __BAKE_WORKER__ !== 'undefined' ? __BAKE_WORKER__ : null, onProgress: (f) => progress('全局光照烘焙 · baking global illumination', 0.44 + f * 0.44) });
     this.probes = bake.probes;
 
     await step('阴影与反射 · shadows and reflections', 0.90);
-    const shadow = this.shadow = new SunShadow(this.sunDir, { x0: -86, x1: 86, y0: -0.5, y1: 20, z0: -68, z1: 64 }, q.shadow, q.dynShadow);
+    const shadow = this.shadow = new SunShadow(this.sunDir, L.shadowBox, q.shadow, q.dynShadow);
     const zero4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, -1000, 0, -1));
     const sunE = new THREE.Vector3().fromArray(sky.sunE);
     const S = this.shared = {
@@ -71,12 +81,13 @@ export class Engine {
       uSunDir: { value: this.sunDir }, uSunE: { value: sunE },
       uShadowMat: { value: shadow.matrix }, uShadowMap: { value: shadow.staticRT.depthTexture }, uShadowDyn: { value: shadow.dynRT.depthTexture },
       uShadowTexel: { value: shadow.texel }, uShadowSpan: { value: shadow.span }, uShadowDepth: { value: shadow.depth },
-      uEnvCube: { value: sky.cube }, uEnvMaxLod: { value: sky.maxLod }, uEnvBox: { value: 0 },
-      uEnvBoxMin: { value: new THREE.Vector3(-81, -0.2, -46) }, uEnvBoxMax: { value: new THREE.Vector3(81, 30, 46) }, uEnvPos: { value: new THREE.Vector3(0.37, 3, 0.29) },
+      uEnvCube: { value: sky.cube }, uEnvMaxLod: { value: sky.maxLod }, uEnvBox: { value: 0 }, uEnvGain: { value: 1 },
+      uEnvBoxMin: { value: new THREE.Vector3() }, uEnvBoxMax: { value: new THREE.Vector3() }, uEnvPos: { value: new THREE.Vector3() },
+      uGrime: { value: L.grime }, uVar: { value: L.vary }, uEmit: { value: L.emit }, uGloss: { value: L.gloss },
       uFlashPos: { value: zero4(NUM_FLASH) }, uFlashCol: { value: zero4(NUM_FLASH) },
       uHits: { value: zero4(NUM_HITS) },
-      uFogColor: { value: new THREE.Vector3().fromArray(sky.fogColor) }, uFogSun: { value: new THREE.Vector3().fromArray(sky.fogSun) }, uFogDensity: { value: 0.00055 },
-      uRefl: { value: null }, uInvRes: { value: new THREE.Vector2(1, 1) }, uWet: { value: 0.50 }, uReflMaxLod: { value: 5 },
+      uFogColor: { value: new THREE.Vector3().fromArray(sky.fogColor) }, uFogSun: { value: new THREE.Vector3().fromArray(sky.fogSun) }, uFogDensity: { value: L.fog },
+      uRefl: { value: null }, uInvRes: { value: new THREE.Vector2(1, 1) }, uWet: { value: L.wet }, uReflMaxLod: { value: 5 },
       uC: { value: REL.c }, uDebug: { value: 0 },
     };
     const geo = this.worldGeo = makeWorldGeometry(data, bake.gi);
@@ -98,32 +109,59 @@ export class Engine {
       this.reflScene.add(sd);
     }
 
-    // local reflection probe: the yard as seen from its centre, at rest
+    // local reflection probes: each section of the level as seen from inside it, at rest
     await step('环境探针 · reflection probe', 0.95);
-    this.probeRT = new THREE.WebGLCubeRenderTarget(q.probe, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-    this.probeCam = new THREE.CubeCamera(0.2, 4000, this.probeRT);
-    this.probeCam.position.copy(S.uEnvPos.value);
     this.probeMat = makeWorldMaterial(S, this.tex, { pom: false, shadowQ: 1 });
-    this.captureProbe();
+    this.probeSet = L.probes.map((d) => ({ pos: new THREE.Vector3().fromArray(d.pos), min: new THREE.Vector3().fromArray(d.min), max: new THREE.Vector3().fromArray(d.max), rt: null, cam: null }));
+    this.activeProbe = -1;
+    this.useProbe(0);
 
     this.post = new Post(r, 4, 4, q.msaa);
     this.resize();
     await step('就绪 · ready', 1);
   }
 
-  // Render the yard into the reflection cube from its centre, with relativity switched off.
-  captureProbe() {
-    const r = this.renderer, S = this.shared, sky = this.sky;
-    const save = { pos: S.uObsPos.value.clone(), beta: S.uBeta.value.clone(), gamma: S.uGamma.value, aberr: S.uAberr.value };
-    S.uObsPos.value.copy(this.probeCam.position); S.uBeta.value.set(0, 0, 0); S.uGamma.value = 1; S.uAberr.value = 0;
+  // Render one section into its reflection cube, with relativity switched off.
+  captureProbe(i = Math.max(0, this.activeProbe)) {
+    const r = this.renderer, S = this.shared, sky = this.sky, P = this.probeSet[i];
+    if (!P.rt) {
+      P.rt = new THREE.WebGLCubeRenderTarget(this.q.probe, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+      P.cam = new THREE.CubeCamera(0.2, 4000, P.rt); P.cam.position.copy(P.pos);
+    }
+    const save = { pos: S.uObsPos.value.clone(), beta: S.uBeta.value.clone(), gamma: S.uGamma.value, aberr: S.uAberr.value, cube: S.uEnvCube.value, lod: S.uEnvMaxLod.value, box: S.uEnvBox.value };
+    S.uObsPos.value.copy(P.pos); S.uBeta.value.set(0, 0, 0); S.uGamma.value = 1; S.uAberr.value = 0;
     S.uEnvCube.value = sky.cube; S.uEnvMaxLod.value = sky.maxLod; S.uEnvBox.value = 0;
+    S.uEnvGain.value = this.level.indoor ? 0 : 1;          // indoors the sky must not stand in for the room
     this.world.material = this.probeMat;
+    const hidden = this.scene.children.filter((o) => o !== this.world && o !== this.skyDome && o.visible);
+    for (const o of hidden) o.visible = false;
     const ac = r.autoClear; r.autoClear = true;
-    this.probeCam.update(r, this.scene);
+    P.cam.update(r, this.scene);
     r.autoClear = ac;
+    for (const o of hidden) o.visible = true;
     this.world.material = this.worldMat;
     S.uObsPos.value.copy(save.pos); S.uBeta.value.copy(save.beta); S.uGamma.value = save.gamma; S.uAberr.value = save.aberr;
-    S.uEnvCube.value = this.probeRT.texture; S.uEnvMaxLod.value = Math.log2(this.q.probe); S.uEnvBox.value = 1;
+    S.uEnvCube.value = save.cube; S.uEnvMaxLod.value = save.lod; S.uEnvBox.value = save.box; S.uEnvGain.value = 1;
+  }
+
+  useProbe(i) {
+    if (i === this.activeProbe) return;
+    const P = this.probeSet[i], S = this.shared;
+    if (!P.rt) this.captureProbe(i);
+    this.activeProbe = i;
+    S.uEnvCube.value = P.rt.texture; S.uEnvMaxLod.value = Math.log2(this.q.probe); S.uEnvBox.value = 1;
+    S.uEnvBoxMin.value.copy(P.min); S.uEnvBoxMax.value.copy(P.max); S.uEnvPos.value.copy(P.pos);
+  }
+
+  // Switch to the reflection probe of the section that contains p (captured on first use).
+  selectProbe(p) {
+    const set = this.probeSet; if (set.length < 2) return;
+    const cur = set[this.activeProbe], m = 0.6;
+    if (cur && p.x > cur.min.x - m && p.x < cur.max.x + m && p.z > cur.min.z - m && p.z < cur.max.z + m) return;
+    for (let i = 0; i < set.length; i++) {
+      const q = set[i];
+      if (p.x >= q.min.x && p.x <= q.max.x && p.z >= q.min.z && p.z <= q.max.z) { this.useProbe(i); return; }
+    }
   }
 
   resize() {

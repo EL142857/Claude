@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>光锥实验室 LIGHTCONE LAB — 速度即钥匙</title>
+<meta name="claude:search" content="A first-person puzzle game in a clean test facility where the speed of light is 20 m/s and your running speed is the key: Doppler-shift lamps to the right colour, keep a perishable sample fresh with time dilation, and fit a 10 m beam into a 6 m shed with length contraction. Level modelled in Blender, every surface procedurally generated. Special relativity puzzle game.">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-text-size-adjust: 100%; font-family: ui-sans-serif, system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; color: #e9e6df; }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0b0c0e; z-index: 20; }
+  #loading h1 { font-weight: 600; letter-spacing: 0.35em; font-size: 30px; margin: 0 0 6px; }
+  #loading .sub { opacity: 0.55; font-size: 13px; letter-spacing: 0.12em; margin-bottom: 34px; }
+  #bar { width: min(420px, 70vw); height: 2px; background: #2a2c30; }
+  #bar i { display: block; height: 100%; width: 0; background: #e9c46a; transition: width 0.15s; }
+  #stage { margin-top: 14px; font-size: 12px; opacity: 0.6; min-height: 16px; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="ui"></div>
+<div id="loading"><h1>光锥实验室</h1><div class="sub">LIGHTCONE LAB · c = 20 m/s · 速度即钥匙</div><div id="bar"><i></i></div><div id="stage"></div></div>
+<!--BUNDLE-->
+</body>
+</html>

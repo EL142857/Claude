@@ -8,8 +8,10 @@ const AVG = {
   plaster: [0.46, 0.45, 0.42], container: [0.42, 0.38, 0.33], wood: [0.24, 0.19, 0.13], paintmetal: [0.45, 0.44, 0.42],
   galv: [0.5, 0.5, 0.52], shutter: [0.42, 0.40, 0.37], window: [0.05, 0.05, 0.05], gravel: [0.25, 0.22, 0.18],
   rubber: [0.03, 0.03, 0.03], hazard: [0.28, 0.22, 0.08], rust: [0.19, 0.085, 0.04],
+  panel: [0.5, 0.5, 0.5], darkpanel: [0.06, 0.06, 0.065], labfloor: [0.30, 0.30, 0.29], track: [0.5, 0.5, 0.5], glass: [0.03, 0.035, 0.04],
+  light: [0.5, 0.5, 0.5], enamel: [0.5, 0.5, 0.5], steel: [0.55, 0.56, 0.58], labconc: [0.36, 0.355, 0.34],
 };
-const TINTABLE = new Set(['plaster', 'container', 'paintmetal', 'shutter']);
+const TINTABLE = new Set(['plaster', 'container', 'paintmetal', 'shutter', 'panel', 'track', 'light', 'enamel']);
 
 function hash01(n) { let x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
 

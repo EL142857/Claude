@@ -64,6 +64,7 @@ uniform samplerCube uEnvCube;
 uniform float uEnvMaxLod;
 uniform vec3 uEnvBoxMin, uEnvBoxMax, uEnvPos;
 uniform float uEnvBox;
+uniform float uEnvGain;
 uniform vec4 uFlashPos[${NUM_FLASH}];   // xyz, w = c * age (distance its light has travelled)
 uniform vec4 uFlashCol[${NUM_FLASH}];   // rgb intensity, w = c * duration
 uniform vec3 uFogColor;
@@ -194,7 +195,7 @@ vec3 shade(Surface s, out vec3 envW, out vec3 envCol){
   vec3 R = reflect(-s.V, s.N);
   float horizon = clamp(1.0 + 1.5 * dot(R, s.Ng), 0.0, 1.0);
   envCol = envLookup(s.P, R, s.rough);
-  envW = envBRDF(f0, s.rough, nv) * (s.specOcc * horizon * horizon * mix(s.ao, 1.0, 0.5));
+  envW = envBRDF(f0, s.rough, nv) * (s.specOcc * horizon * horizon * mix(s.ao, 1.0, 0.5) * uEnvGain);
   col += flashLight(s, diff, f0, length(s.P - uObsPos));
   return col;
 }

@@ -52,6 +52,11 @@ uniform sampler2DArray tA, tB;
 uniform sampler2D tDetail;
 uniform float uMatMetal[${NM}];
 uniform float uMatPom[${NM}];
+uniform float uMatLayer[${NM}];
+uniform float uGrime;     // how weathered the place is
+uniform float uVar;       // large-scale tonal variation
+uniform float uEmit;      // radiance of luminaire surfaces per unit paint colour
+uniform float uGloss;     // polished floor: planar reflections without standing water
 uniform vec4 uHits[${NUM_HITS}];
 uniform sampler2D uRefl;
 uniform vec2 uInvRes;
@@ -125,7 +130,7 @@ vec4 markings(vec2 p){
 
 void main(){
   int mi = int(vMat + 0.5);
-  float layer = float(mi);
+  float layer = uMatLayer[mi];
   vec3 Ng = normalize(vNormal);
   vec3 eye = uObsPos;
 #ifdef REFLECT
@@ -167,20 +172,20 @@ void main(){
   vec4 d1 = texture(tDetail, wuv * 0.047);
   vec4 d2 = texture(tDetail, wuv * 0.0117 + 0.37);
   // break up tiling with large soft variation
-  albedo *= mix(0.74, 1.20, d1.r) * mix(0.86, 1.10, d2.a);
+  albedo *= mix(1.0, mix(0.74, 1.20, d1.r) * mix(0.86, 1.10, d2.a), uVar);
   rough = clamp(rough * mix(0.90, 1.10, d1.g), 0.03, 1.0);
   // fine grain when close
   float nearK = smoothstep(6.0, 1.0, dist);
   if (nearK > 0.0) {
     vec2 duv = wuv * 5.3; float e = 1.0 / 512.0;
     float g0 = texture(tDetail, duv).g, gx = texture(tDetail, duv + vec2(e, 0.0)).g, gy = texture(tDetail, duv + vec2(0.0, e)).g;
-    float micro = mi == ${MAT.window} ? 0.0 : (0.25 + 0.75 * rough);
+    float micro = (mi == ${MAT.window} || mi == ${MAT.glass} || mi == ${MAT.light}) ? 0.0 : (0.25 + 0.75 * rough);
     albedo *= 1.0 + (g0 - 0.5) * 0.22 * nearK * micro;
     nxy += vec2(g0 - gx, g0 - gy) * 1.6 * nearK * micro;
   }
 
   // weathering that follows the geometry
-  float glassK = mi == ${MAT.window} ? 0.25 : 1.0;
+  float glassK = (mi == ${MAT.window} || mi == ${MAT.glass}) ? 0.25 : mi == ${MAT.light} ? 0.0 : 1.0;
 #ifdef PROP
   glassK = 0.0;
 #endif
@@ -200,17 +205,17 @@ void main(){
 #ifdef PROP
   dust *= 0.4;
 #endif
-  float dirt = clamp(splash * 0.75 + streak * 0.6 + occl * d1.r * 0.7 + dust, 0.0, 1.0) * glassK;
+  float dirt = clamp(splash * 0.75 + streak * 0.6 + occl * d1.r * 0.7 + dust, 0.0, 1.0) * glassK * uGrime;
   albedo = mix(albedo, mix(vec3(0.070, 0.058, 0.044), vec3(0.16, 0.14, 0.115), dust), dirt * 0.62);
   rough = mix(rough, 0.93, dirt * 0.6);
 
   // ground: paint and standing water
   float puddle = 0.0, wet = 0.0;
-  bool isGround = up > 0.9 && vWorld.y < 0.3 && (mi == ${MAT.asphalt} || mi == ${MAT.slab});
+  bool isGround = up > 0.9 && ((vWorld.y < 0.3 && (mi == ${MAT.asphalt} || mi == ${MAT.slab})) || (vWorld.y < 0.05 && mi == ${MAT.labfloor}));
 #ifdef PROP
   isGround = false;
 #endif
-  if (isGround) {
+  if (isGround && uWet > 0.0) {
     if (mi == ${MAT.asphalt}) {
       vec4 mk = markings(vWorld.xz);
       float wear = smoothstep(0.30, 0.62, d1.r * 0.6 + texture(tDetail, vWorld.xz * 0.61).g * 0.55 + (h - 0.5) * 0.35);
@@ -270,17 +275,21 @@ void main(){
   vec3 envW, envCol;
   vec3 col = shade(s, envW, envCol);
 #ifdef USE_REFL
-  if (isGround && wet > 0.02) {
+  float reflK = 0.0;
+  if (isGround) reflK = uGloss > 0.0 ? uGloss * (1.0 - smoothstep(0.30, 0.65, rough)) : smoothstep(0.0, 0.5, wet) * (1.0 - smoothstep(0.25, 0.6, rough)) * step(0.02, wet);
+  if (reflK > 0.0) {
     // screen-space lookup into the mirrored render; blur with roughness
     vec2 suv = gl_FragCoord.xy * uInvRes + N.xz * 0.012;
     vec3 refl = textureLod(uRefl, suv, clamp(rough * 9.0, 0.0, uReflMaxLod)).rgb;
-    envCol = mix(envCol, refl, smoothstep(0.0, 0.5, wet) * (1.0 - smoothstep(0.25, 0.6, rough)));
-    envW = mix(envW, envBRDF(vec3(0.02), rough, clamp(dot(N, V), 0.02, 1.0)), puddle);
+    envCol = mix(envCol, refl, reflK);
+    if (uGloss <= 0.0) envW = mix(envW, envBRDF(vec3(0.02), rough, clamp(dot(N, V), 0.02, 1.0)), puddle);
   }
 #endif
   col += envCol * envW;
 #ifdef PROP
-  if (mi == ${MAT.window}) col += uPropEmis;
+  if (mi == ${MAT.window} || mi == ${MAT.light}) col += uPropEmis;
+#else
+  if (mi == ${MAT.light}) col = albedo * uEmit + envCol * envW * 0.3;
 #endif
 #ifndef VIEWMODEL
   col = applyFog(col, vWorld);
@@ -317,6 +326,7 @@ export function makeWorldMaterial(shared, tex, { pom = true, shadowQ = 2, reflec
     uniforms: {
       ...shared, ...own,
       tA: { value: tex.texA }, tB: { value: tex.texB }, tDetail: { value: tex.detail },
+      uMatLayer: { value: tex.layerOf || MATERIALS.map((m, i) => i) },
       uMatMetal: { value: MATERIALS.map((m) => m.metal) },
       uMatPom: { value: MATERIALS.map((m) => (m.heightM >= 0.008 ? m.heightM / m.tile[0] : 0)) },
       uMirror: { value: reflect ? -1 : 1 },

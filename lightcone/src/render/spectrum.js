@@ -4,7 +4,7 @@
 // weights, so it is tabulated here as 5 colour columns over log2(D).
 import * as THREE from 'three';
 
-function cmf(l) { // Wyman, Sloan & Shirley (2013) multi-lobe fit
+export function cmf(l) { // Wyman, Sloan & Shirley (2013) multi-lobe fit
   const g = (x, m, s1, s2) => { const t = (x - m) * (x < m ? s1 : s2); return Math.exp(-0.5 * t * t); };
   return [
     0.362 * g(l, 442.0, 0.0624, 0.0374) + 1.056 * g(l, 599.8, 0.0264, 0.0323) - 0.065 * g(l, 501.1, 0.0490, 0.0382),
@@ -12,7 +12,7 @@ function cmf(l) { // Wyman, Sloan & Shirley (2013) multi-lobe fit
     1.217 * g(l, 437.0, 0.0845, 0.0278) + 0.681 * g(l, 459.0, 0.0385, 0.0725),
   ];
 }
-const XYZ2RGB = [[3.2406, -1.5372, -0.4986], [-0.9689, 1.8758, 0.0415], [0.0557, -0.2040, 1.0570]];
+export const XYZ2RGB = [[3.2406, -1.5372, -0.4986], [-0.9689, 1.8758, 0.0415], [0.0557, -0.2040, 1.0570]];
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const planck = (nm) => { const um = nm / 1000; return 1 / (um ** 5 * (Math.exp(2.4902 / um) - 1)); }; // 5778 K
 const P390 = planck(390), P720 = planck(720);

@@ -10,9 +10,9 @@ const _amb = new Float32Array(18);
 
 export class Prop {
   constructor(engine, build, { edge = 0.3, shadow = true, viewmodel = false } = {}) {
-    const b = new WorldBuilder(edge);
-    build(b, MAT);
-    const data = b.finish();
+    // build: a recipe for the box/cylinder builder, or ready-made geometry (a prop modelled in Blender)
+    let data = build;
+    if (typeof build === 'function') { const b = new WorldBuilder(edge); build(b, MAT); data = b.finish(); }
     this.engine = engine;
     this.geometry = makeWorldGeometry(data, null);
     this.material = makeWorldMaterial(engine.shared, engine.tex, { pom: false, shadowQ: viewmodel ? 0 : 1, prop: true, viewmodel });

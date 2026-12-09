@@ -47,7 +47,7 @@ export class Player {
     let top = 0;
     for (const s of this.solids) {
       const t = s.cy + s.hy;
-      if (t > y + STEP || t <= top) continue;
+      if (s.off || t > y + STEP || t <= top) continue;
       const rx = x - s.cx, rz = z - s.cz;
       if (s.kind === 0) {
         const lx = rx * s.c - rz * s.s, lz = rx * s.s + rz * s.c;
@@ -63,7 +63,7 @@ export class Player {
     const b = this.info.bounds;
     for (let pass = 0; pass < 2; pass++) for (const s of this.solids) {
       const top = s.cy + s.hy, bot = s.cy - s.hy;
-      if (top <= p.y + STEP || bot >= p.y + HEIGHT) continue;
+      if (s.off || top <= p.y + STEP || bot >= p.y + HEIGHT) continue;   // off: an open door
       const rx = p.x - s.cx, rz = p.z - s.cz;
       if (s.kind === 0) {
         const lx = rx * s.c - rz * s.s, lz = rx * s.s + rz * s.c;
@@ -102,7 +102,7 @@ export class Player {
     const c = REL.c;
     // commanded celerity
     const gear = input.boost ? GEARS.length - 1 : this.gear;
-    const bt = GEARS[gear], wMax = bt / Math.sqrt(1 - bt * bt);
+    const bt = input.beta !== undefined ? input.beta : GEARS[gear], wMax = bt / Math.sqrt(1 - bt * bt);   // input.beta: cruise speed set directly
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     let wx = -sy * input.mz + cy * input.mx, wz = -cy * input.mz - sy * input.mx;   // mz: forward, mx: right
     const wl = Math.hypot(wx, wz);

@@ -23,8 +23,11 @@ void main(){
 #endif
 }`;
 
-export async function generateMaterialTextures(renderer, size, onProgress = () => {}) {
-  const n = MATERIALS.length;
+// `used`: optional list of material names; only those are synthesised (others get no layer).
+export async function generateMaterialTextures(renderer, size, onProgress = () => {}, used = null) {
+  const ids = MATERIALS.map((m, i) => i).filter((i) => !used || used.includes(MATERIALS[i].name));
+  const n = ids.length;
+  const layerOf = MATERIALS.map((m, i) => Math.max(0, ids.indexOf(i)));
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const mk = (srgb) => {
     const rt = new THREE.WebGLArrayRenderTarget(size, size, n, { depthBuffer: false });
@@ -38,12 +41,12 @@ export async function generateMaterialTextures(renderer, size, onProgress = () =
   };
   const rtA = mk(true), rtB = mk(false);
   for (let i = 0; i < n; i++) {
-    const m = MATERIALS[i];
+    const m = MATERIALS[ids[i]];
     const uniforms = {
       uNormalK: { value: new THREE.Vector2(m.heightM / m.tile[0], m.heightM / m.tile[1]) },
       uTexel: { value: 1 / size },
     };
-    const src = NOISE_GLSL + MATERIAL_GLSL[i] + MAIN;
+    const src = NOISE_GLSL + MATERIAL_GLSL[ids[i]] + MAIN;
     const matA = fsMaterial(src, uniforms, { OUT_A: 1 });
     const matB = fsMaterial(src, uniforms);
     fsRender(renderer, matA, rtA, i);
@@ -61,5 +64,5 @@ export async function generateMaterialTextures(renderer, size, onProgress = () =
   fsRender(renderer, matD, rtD);
   matD.dispose();
   onProgress(1, 'detail');
-  return { texA: rtA.texture, texB: rtB.texture, detail: rtD.texture, size };
+  return { texA: rtA.texture, texB: rtB.texture, detail: rtD.texture, size, layerOf };
 }

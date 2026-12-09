@@ -21,6 +21,16 @@ export const MATERIALS = [
   { name: 'rubber',    tile: [0.5, 0.5],     heightM: 0.001, metal: 0 },
   { name: 'hazard',    tile: [1, 1],         heightM: 0.004, metal: 0 },
   { name: 'rust',      tile: [2, 2],         heightM: 0.006, metal: 0 },
+  // clean test-facility surfaces
+  { name: 'panel',     tile: [2, 2],         heightM: 0.0012, metal: 0 },
+  { name: 'darkpanel', tile: [0.6, 0.6],     heightM: 0.003, metal: 0 },
+  { name: 'labfloor',  tile: [4, 4],         heightM: 0.0025, metal: 0 },
+  { name: 'track',     tile: [1.5, 1.5],     heightM: 0.003, metal: 0 },
+  { name: 'glass',     tile: [2, 2],         heightM: 0.0004, metal: 0 },
+  { name: 'light',     tile: [0.6, 0.6],     heightM: 0.001, metal: 0 },
+  { name: 'enamel',    tile: [2, 2],         heightM: 0.0015, metal: 0 },
+  { name: 'steel',     tile: [1, 1],         heightM: 0.0008, metal: 1 },
+  { name: 'labconc',   tile: [2.4, 2.4],     heightM: 0.006, metal: 0 },
 ];
 
 export const MAT = Object.fromEntries(MATERIALS.map((m, i) => [m.name, i]));
@@ -656,6 +666,163 @@ void S(vec2 uv, float h, out vec3 col, out float rough, out float ao){
   col *= 0.75 + 0.5 * h;
   rough = mix(0.94, 0.50, scale * 0.8);
   ao = 0.7 + 0.3 * smoothstep(0.2, 0.6, h);
+}`;
+
+// ================================================================== test-facility set
+// ------------------------------------------------------------------ 15 enamelled wall panel (paint = grey)
+G[15] = /* glsl */`
+float H(vec2 uv){
+  float h = 0.5 + 0.10 * fbm(uv * 3.0, ivec2(3), 3, 1501) + 0.05 * gnoise(uv * 160.0, ivec2(160), 1502);
+  h -= 0.10 * sat(scratchLayer(uv, ivec2(3, 1), 60.0, 0.006, 1503));
+  return sat(h);
+}
+void S(vec2 uv, float h, out vec3 col, out float rough, out float ao){
+  float v = 0.5 * (0.97 + 0.05 * fbm01(uv * 2.0, ivec2(2), 4, 1511));
+  float sm = fbm01(uv * 5.0, ivec2(5), 5, 1512);
+  float wipe = fbm01(vec2(uv.x * 3.0, uv.y * 24.0), ivec2(3, 24), 4, 1513);
+  float sc = sat(scratchLayer(uv, ivec2(3, 1), 60.0, 0.006, 1503));
+  float scuff = smoothstep(0.80, 0.86, fbm01(uv * 7.0 + 3.0, ivec2(7), 4, 1514)) * smoothstep(0.5, 0.7, wipe);
+  v *= 1.0 - 0.10 * sc - 0.22 * scuff;
+  col = vec3(v);
+  rough = 0.20 + 0.16 * smoothstep(0.45, 0.8, sm) + 0.08 * (wipe - 0.5);
+  rough = mix(rough, 0.55, max(sc, scuff));
+  ao = 1.0;
+}`;
+
+// ------------------------------------------------------------------ 16 perforated acoustic panel
+G[16] = /* glsl */`
+float dpHole(vec2 uv){
+  vec2 q = uv * 48.0; q.x += 0.5 * mod(floor(q.y), 2.0);
+  return 1.0 - smoothstep(0.20, 0.27, length(fract(q) - 0.5));
+}
+float H(vec2 uv){ return sat(0.72 - 0.62 * dpHole(uv) + 0.05 * (vnoise(uv * 200.0, ivec2(200), 1601) - 0.5)); }
+void S(vec2 uv, float h, out vec3 col, out float rough, out float ao){
+  float hole = dpHole(uv);
+  col = vec3(0.058, 0.060, 0.066) * (0.88 + 0.24 * fbm01(uv * 4.0, ivec2(4), 4, 1611));
+  col *= 0.92 + 0.16 * vnoise(uv * 180.0, ivec2(180), 1612);
+  col = mix(col, vec3(0.005), hole);
+  rough = mix(0.58, 0.95, hole);
+  ao = 1.0 - 0.7 * hole;
+}`;
+
+// ------------------------------------------------------------------ 17 ground and sealed concrete floor
+G[17] = /* glsl */`
+float lfCrack(vec2 uv){
+  vec3 v = voronoi(uv * 3.0 + 0.22 * vec2(fbm(uv * 6.0, ivec2(6), 3, 1701), fbm(uv * 6.0 + 3.0, ivec2(6), 3, 1702)), ivec2(3), 1703, 1.0);
+  return (1.0 - smoothstep(0.0, 0.004, v.x)) * smoothstep(0.66, 0.74, fbm01(uv * 2.0 + 0.7, ivec2(2), 3, 1706)) * 0.7;
+}
+float lfJoint(vec2 uv){
+  vec2 j = abs(fract(uv * 2.0) - 0.5);
+  return 1.0 - smoothstep(0.002, 0.0042, min(j.x, j.y));
+}
+float H(vec2 uv){
+  float h = 0.62 + 0.07 * fbm(uv * 8.0, ivec2(8), 4, 1704) + 0.03 * (vnoise(uv * 300.0, ivec2(300), 1705) - 0.5);
+  return sat(h - 0.5 * lfJoint(uv) - 0.3 * lfCrack(uv));
+}
+void S(vec2 uv, float h, out vec3 col, out float rough, out float ao){
+  float m1 = fbm01(uv * 3.0, ivec2(3), 5, 1711), m2 = fbm01(uv * 11.0 + 2.0, ivec2(11), 4, 1712);
+  vec3 base = mix(vec3(0.235, 0.235, 0.232), vec3(0.365, 0.36, 0.345), m1 * 0.6 + m2 * 0.4);
+  vec2 w = worley(uv * 90.0, ivec2(90), 1713);
+  float agg = 1.0 - smoothstep(0.10, 0.22, w.x);
+  base = mix(base, mix(vec3(0.15, 0.14, 0.13), vec3(0.50, 0.48, 0.44), w.y), agg * 0.42);
+  float sc = smoothstep(0.62, 0.9, fbm01(vec2(uv.x * 2.0, uv.y * 40.0), ivec2(2, 40), 4, 1714)) * smoothstep(0.4, 0.7, fbm01(uv * 3.0 + 5.0, ivec2(3), 3, 1715));
+  base = mix(base, vec3(0.07), sc * 0.35);
+  float line = max(lfJoint(uv), lfCrack(uv) * 0.8);
+  col = mix(base, vec3(0.03), line);
+  rough = 0.09 + 0.13 * m2 + 0.25 * sc;
+  rough = mix(rough, 0.9, line);
+  ao = 1.0 - 0.6 * line;
+}`;
+
+// ------------------------------------------------------------------ 18 rubber-granulate running track (paint = grey)
+G[18] = /* glsl */`
+float H(vec2 uv){
+  vec2 w = worley(uv * 120.0, ivec2(120), 1801);
+  return sat(0.30 + 0.95 * w.x + 0.10 * fbm(uv * 6.0, ivec2(6), 3, 1802));
+}
+void S(vec2 uv, float h, out vec3 col, out float rough, out float ao){
+  vec2 w = worley(uv * 120.0, ivec2(120), 1801);
+  float v = 0.5 * (0.80 + 0.32 * w.y) * (0.92 + 0.16 * fbm01(uv * 4.0, ivec2(4), 4, 1811));
+  v = mix(v, 0.07, step(0.88, fract(w.y * 7.31)) * 0.8);
+  float wear = smoothstep(0.55, 0.85, fbm01(vec2(uv.x * 2.0, uv.y * 9.0), ivec2(2, 9), 4, 1812));
+  v *= 1.0 - 0.16 * wear;
+  col = vec3(v);
+  rough = 0.86 - 0.12 * wear;
+  ao = 0.72 + 0.28 * smoothstep(0.0, 0.25, w.x);
+}`;
+
+// ------------------------------------------------------------------ 19 smoked glass
+G[19] = /* glsl */`
+float H(vec2 uv){ return 0.5 + 0.2 * fbm(uv * 2.0, ivec2(2), 2, 1901); }
+void S(vec2 uv, float h, out vec3 col, out float rough, out float ao){
+  float sm = smoothstep(0.52, 0.86, fbm01(uv * 6.0, ivec2(6), 5, 1911));
+  float dust = vnoise(uv * 240.0, ivec2(240), 1912) * fbm01(uv * 3.0 + 1.0, ivec2(3), 3, 1913);
+  col = vec3(0.010, 0.014, 0.018) + vec3(0.03, 0.03, 0.028) * dust * 0.5 + vec3(0.012) * sm;
+  rough = 0.025 + 0.10 * sm;
+  ao = 1.0;
+}`;
+
+// ------------------------------------------------------------------ 20 luminaire diffuser (paint = grey; glows in the world shader)
+G[20] = /* glsl */`
+float lgCell(vec2 uv){ vec2 g = abs(fract(uv * 60.0) - 0.5); return 1.0 - 2.0 * max(g.x, g.y); }
+float H(vec2 uv){ return sat(0.25 + 0.6 * lgCell(uv)); }
+void S(vec2 uv, float h, out vec3 col, out float rough, out float ao){
+  col = vec3(0.5 * (0.955 + 0.06 * lgCell(uv)));
+  rough = 0.32; ao = 1.0;
+}`;
+
+// ------------------------------------------------------------------ 21 clean enamel on metal (paint = grey)
+G[21] = /* glsl */`
+float enChip(vec2 uv){ return fbm01(uv * 14.0, ivec2(14), 4, 2101) + 0.2 * (vnoise(uv * 90.0, ivec2(90), 2102) - 0.5); }
+float H(vec2 uv){
+  float h = 0.6 + 0.06 * fbm(uv * 4.0, ivec2(4), 3, 2103) + 0.04 * gnoise(uv * 220.0, ivec2(220), 2104);
+  h -= 0.12 * sat(scratchLayer(uv, ivec2(2, 1), 70.0, 0.008, 2105));
+  h -= 0.2 * smoothstep(0.80, 0.815, enChip(uv));
+  return sat(h);
+}
+void S(vec2 uv, float h, out vec3 col, out float rough, out float ao){
+  float chip = smoothstep(0.80, 0.815, enChip(uv));
+  float sc = sat(scratchLayer(uv, ivec2(2, 1), 70.0, 0.008, 2105));
+  float v = 0.5 * (0.96 + 0.06 * fbm01(uv * 3.0, ivec2(3), 4, 2111)) * (1.0 + 0.10 * sc);
+  col = mix(vec3(v), vec3(0.34, 0.39, 0.46), chip);
+  rough = 0.28 + 0.14 * fbm01(uv * 6.0, ivec2(6), 4, 2112);
+  rough = mix(rough, 0.42, max(chip, sc));
+  ao = 1.0;
+}`;
+
+// ------------------------------------------------------------------ 22 brushed stainless steel
+G[22] = /* glsl */`
+float stBrush(vec2 uv){ return 0.6 * vnoise(vec2(uv.x * 4.0, uv.y * 400.0), ivec2(4, 400), 2201) + 0.4 * vnoise(vec2(uv.x * 9.0, uv.y * 170.0), ivec2(9, 170), 2202); }
+float H(vec2 uv){ return sat(0.5 + 0.4 * (stBrush(uv) - 0.5) + 0.08 * fbm(uv * 5.0, ivec2(5), 3, 2203)); }
+void S(vec2 uv, float h, out vec3 col, out float rough, out float ao){
+  float br = stBrush(uv);
+  float sm = smoothstep(0.5, 0.85, fbm01(uv * 5.0, ivec2(5), 5, 2211));
+  col = vec3(0.56, 0.57, 0.585) * (0.9 + 0.2 * br);
+  col = mix(col, vec3(0.40, 0.40, 0.40), sm * 0.25);
+  rough = 0.22 + 0.10 * br + 0.16 * sm;
+  ao = 1.0;
+}`;
+
+// ------------------------------------------------------------------ 23 fair-faced concrete (formwork panels, tie holes)
+G[23] = /* glsl */`
+float lcJoint(vec2 uv){
+  float jx = abs(fract(uv.x + 0.5) - 0.5), jy = abs(fract(uv.y * 2.0 + 0.5) - 0.5) * 0.5;
+  return 1.0 - smoothstep(0.0012, 0.0035, min(jx, jy));
+}
+float lcTie(vec2 uv){ return 1.0 - smoothstep(0.034, 0.044, length(fract(uv * 4.0 + vec2(0.0, 0.5)) - 0.5)); }
+float lcBug(vec2 uv){ vec2 bw = worley(uv * 44.0, ivec2(44), 2301); return (1.0 - smoothstep(0.03, 0.11, bw.x)) * step(0.74, bw.y); }
+float H(vec2 uv){
+  float h = 0.62 + 0.10 * fbm(uv * 5.0, ivec2(5), 4, 2302) + 0.05 * (vnoise(uv * 200.0, ivec2(200), 2303) - 0.5);
+  return sat(h - 0.16 * lcJoint(uv) - 0.5 * lcTie(uv) - 0.3 * lcBug(uv));
+}
+void S(vec2 uv, float h, out vec3 col, out float rough, out float ao){
+  vec3 base = vec3(0.405, 0.40, 0.385) * (0.82 + 0.30 * fbm01(uv * 3.0, ivec2(3), 5, 2311));
+  base *= 0.95 + 0.10 * fbm01(uv * 17.0, ivec2(17), 3, 2312);
+  base *= 0.95 + 0.10 * h1(wrapi(ivec2(floor(uv * vec2(1.0, 2.0))), ivec2(1, 2)), 2313);
+  float pit = max(lcTie(uv) * 0.85, lcBug(uv) * 0.7);
+  col = mix(base, base * 0.42, max(lcJoint(uv) * 0.55, pit));
+  rough = 0.60 + 0.16 * fbm01(uv * 7.0, ivec2(7), 4, 2314);
+  ao = 1.0 - 0.6 * pit;
 }`;
 
 export const MATERIAL_GLSL = G;

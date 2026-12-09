@@ -29,13 +29,15 @@ const PILLS = [
 ];
 
 // cb: { look(dx, dy), key(code), state } where state = { mx, mz, fire, jump, ads } is written here
-export function initTouch(ui, cb) {
+// layout (optional): { pills: [[key, label]...], buttons: html, hint } replaces the shooter's set.
+// Elements with data-rep repeat their key while held.
+export function initTouch(ui, cb, layout = {}) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const root = document.createElement('div'); root.id = 'touch';
-  root.innerHTML = `<div id="t-stick"><i></i></div><div id="t-hint">左半屏：移动 · 右半屏：滑动瞄准</div>
-    <div id="t-bar">${PILLS.map(([k, l]) => `<div class="pill" data-key="${k}">${l}</div>`).join('')}</div>
+  root.innerHTML = `<div id="t-stick"><i></i></div><div id="t-hint">${layout.hint || '左半屏：移动 · 右半屏：滑动瞄准'}</div>
+    <div id="t-bar">${(layout.pills || PILLS).map(([k, l]) => `<div class="pill" data-key="${k}">${l}</div>`).join('')}</div>` + (layout.buttons || `
     <div class="btn" id="t-down" data-key="KeyQ">档−</div><div class="btn" id="t-up" data-key="KeyE">档+</div>
-    <div class="btn" id="t-ads" data-act="ads">镜</div><div class="btn" id="t-jump" data-act="jump">跳</div><div class="btn" id="t-fire" data-act="fire">开火</div>`;
+    <div class="btn" id="t-ads" data-act="ads">镜</div><div class="btn" id="t-jump" data-act="jump">跳</div><div class="btn" id="t-fire" data-act="fire">开火</div>`);
   ui.insertBefore(root, ui.querySelector('#menu'));
   const stick = root.querySelector('#t-stick'), knob = stick.firstChild, hint = root.querySelector('#t-hint');
   const S = cb.state, R = 58;
@@ -44,7 +46,11 @@ export function initTouch(ui, cb) {
   const begin = (t) => {
     const el = t.target.closest ? t.target.closest('[data-key],[data-act]') : null;
     const rec = { role: 'look', x: t.clientX, y: t.clientY, el };
-    if (el && el.dataset.key) { rec.role = 'key'; el.classList.add('on'); cb.key(el.dataset.key); setTimeout(() => el.classList.remove('on'), 160); }
+    if (el && el.dataset.key && el.dataset.rep !== undefined) {
+      rec.role = 'rep'; el.classList.add('on'); cb.key(el.dataset.key);
+      rec.timer = setTimeout(() => { rec.timer = setInterval(() => cb.key(el.dataset.key), 70); }, 320);
+    }
+    else if (el && el.dataset.key) { rec.role = 'key'; el.classList.add('on'); cb.key(el.dataset.key); setTimeout(() => el.classList.remove('on'), 160); }
     else if (el && el.dataset.act === 'jump') { rec.role = 'jump'; S.jump = true; el.classList.add('on'); }
     else if (el && el.dataset.act === 'ads') { rec.role = 'key'; S.ads = !S.ads; el.classList.toggle('on', S.ads); }
     else if (el && el.dataset.act === 'fire') { rec.role = 'fire'; S.fire = true; el.classList.add('on'); }   // also aims while held
@@ -73,6 +79,7 @@ export function initTouch(ui, cb) {
     touches.delete(t.identifier);
     if (r.role === 'stick') { S.mx = 0; S.mz = 0; stick.style.display = 'none'; }
     if (r.role === 'jump') { S.jump = false; r.el.classList.remove('on'); }
+    if (r.role === 'rep') { clearTimeout(r.timer); clearInterval(r.timer); r.el.classList.remove('on'); }
     if (r.role === 'fire') { S.fire = false; r.el.classList.remove('on'); }
   };
   const each = (fn) => (e) => { e.preventDefault(); for (const t of e.changedTouches) fn(t); };
