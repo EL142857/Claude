@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>单复利计算器</title>
+<meta name="claude:search" content="单复利计算器：输入本金、年利率、期限、复利频率和每月追加金额，对比单利与复利的终值、利息、实际年利率和翻倍时间，并列出逐年余额。也可以反过来求达到目标金额所需的本金、年利率或年限。页面用白底、黑色与朱红色的大面积增长图展示两种计息方式的差距。又称复利计算器、利息计算器、定投收益计算器。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700;900&family=Sofia+Sans+Condensed:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#0d0d0d,#f4ece8);--acc:#ff4a1c;--acct:light-dark(#c9370f,#ff6d45);--acci:light-dark(#ff5a2c,#c2360e);--mute:light-dark(#5f5753,#a99f99);--line:light-dark(#dcd6d2,#3a2f2a);--field:light-dark(#f5f3f2,#1e1714);--hd:"Sofia Sans Condensed","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:900 clamp(32px,5vw,52px)/1.05 var(--hd);margin:0 0 8px}
+h2{font:800 clamp(26px,3vw,34px)/1.05 var(--hd);margin:0}
+h3{font:700 18px/1.3 var(--hd);margin:0 0 12px}
+.lede{margin:0 0 20px;max-width:62ch;color:var(--mute)}
+button{font:600 16px/1 inherit;color:var(--ink);background:transparent;border:1.5px solid var(--ink);border-radius:4px;min-height:44px;padding:0 16px;cursor:pointer}
+button:hover{background:var(--field)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.seg{display:flex;max-width:460px;margin-bottom:18px}
+.seg button{flex:1;border-radius:0;padding:0 8px;margin-left:-1.5px}
+.seg button:first-child{margin-left:0;border-radius:4px 0 0 4px}
+.seg button:last-child{border-radius:0 4px 4px 0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:14px 16px}
+label span{display:block;font-size:14px;color:var(--mute);margin-bottom:5px;white-space:nowrap}
+label.sv span::after{content:" · 求解";color:var(--acct);font-weight:600}
+input,select{width:100%;height:48px;font:500 17px/1 inherit;color:var(--ink);background:var(--field);border:1.5px solid var(--line);border-radius:4px;padding:0 12px;font-variant-numeric:tabular-nums}
+select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 18px) 21px,calc(100% - 13px) 21px;background-size:5px 5px;background-repeat:no-repeat;padding-right:32px}
+input:hover,select:hover{border-color:var(--mute)}
+input[aria-invalid=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,var(--field))}
+input:disabled{background:transparent;border-style:dashed;border-color:var(--acc);color:var(--acct);-webkit-text-fill-color:var(--acct);opacity:1;font-weight:700}
+.hint{font-size:14px;color:var(--mute);margin:12px 0 0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:18px}
+.row .k{font-size:14px;color:var(--mute);margin-right:4px}
+.chip{border-radius:999px;border-color:var(--line);font-weight:500;padding:0 16px}
+#reset{margin-left:auto;border-color:transparent;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
+.hero{position:relative}
+.ro{position:absolute;top:clamp(8px,2vw,22px);left:max(5vw,16px,calc((100% - 1240px)/2));right:max(5vw,16px);pointer-events:none}
+.ro p{margin:0}
+#o1{font-size:17px;font-weight:600}
+.big{font:800 clamp(48px,10vw,112px)/1 var(--hd);margin:6px 0 10px!important;font-variant-numeric:tabular-nums}
+.big .dec{font-size:.5em}
+.big small{font:700 clamp(15px,1.6vw,20px)/1 "Instrument Sans","Noto Sans SC",sans-serif;color:var(--mute);margin-left:.6em;white-space:nowrap}
+#o3{font-size:17px;max-width:70ch}
+#o3 b{color:var(--acct)}
+#ch{display:block;width:100%;height:clamp(420px,68vh,720px);touch-action:pan-y}
+.pc{fill:var(--acc)}.ps{fill:var(--ink)}.ax{fill:var(--ink)}
+.pi{fill:none;stroke:var(--bg);stroke-width:1.5;stroke-dasharray:5 5}
+.tk{fill:var(--bg);font-size:13px}.tm{stroke:var(--bg)}
+.lc,.ls,.la{font:800 20px var(--hd)}
+.lc{fill:#120d0b}.ls{fill:var(--bg)}.la{fill:var(--acct)}
+.li{fill:var(--bg);font-size:13px}
+#gh{stroke:var(--bg);stroke-width:4}#gl{stroke:var(--ink);stroke-width:1.5;stroke-dasharray:3 3}
+#gc{fill:var(--acc);stroke:var(--bg);stroke-width:2}#gs{fill:var(--ink);stroke:var(--bg);stroke-width:2}
+.tip{position:absolute;z-index:2;background:var(--bg);color:var(--ink);border:1.5px solid var(--ink);border-radius:4px;padding:8px 12px;font-size:14px;line-height:1.5;pointer-events:none;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tip b,.tip span{display:block}
+.tip span:nth-of-type(1){color:var(--acct);font-weight:700}
+.facts{background:var(--ink);color:var(--bg)}
+.facts .wrap{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(28px,4vw,64px)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:24px 28px;align-content:start}
+.fig .k,.fig .s{display:block;font-size:14px;color:color-mix(in srgb,var(--bg) 68%,var(--ink))}
+.fig b{display:block;font:800 clamp(28px,2.8vw,38px)/1.05 var(--hd);margin:4px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.fig.hot b{color:var(--acci)}
+.fx p{margin:0}
+.fx .f{font-size:17px;font-weight:600;margin-top:14px}
+.fx .f:first-of-type{margin-top:0}
+.fx .n{font-size:15px;color:color-mix(in srgb,var(--bg) 72%,var(--ink));font-variant-numeric:tabular-nums}
+.fx .e{font-size:14px;color:color-mix(in srgb,var(--bg) 68%,var(--ink));margin-top:16px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--bg) 25%,var(--ink))}
+.th{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:10px 12px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+thead th{font-size:14px;color:var(--mute);font-weight:600;border-bottom:1.5px solid var(--ink)}
+td:nth-child(4){font-weight:700}
+td:nth-child(5){color:var(--acct)}
+tbody tr:hover{background:var(--field)}
+pre,.scroll{overflow-x:auto}
+@media(max-width:820px){.facts .wrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.ro{position:static;padding:4px 16px 4px}#reset{margin-left:0}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:8px 6px}}
+</style>
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <h1>单复利计算器</h1>
+  <p class="lede">输入本金、年利率和期限，对比单利与复利的增长；也可以反过来，求达到目标金额所需的本金、年利率或年限。</p>
+  <div class="seg" id="mode" role="group" aria-label="计算什么">
+   <button type="button" data-v="fv">求终值</button>
+   <button type="button" data-v="p">求本金</button>
+   <button type="button" data-v="r">求利率</button>
+   <button type="button" data-v="t">求年限</button>
+  </div>
+  <form id="f" autocomplete="off">
+   <label id="w-p"><span>本金（元）</span><input id="p" inputmode="decimal"></label>
+   <label id="w-r"><span>年利率（%）</span><input id="r" inputmode="decimal"></label>
+   <label id="w-t"><span>期限（年）</span><input id="t" inputmode="decimal"></label>
+   <label><span>复利方式</span><select id="m">
+    <option value="1">每年复利</option>
+    <option value="2">每半年复利</option>
+    <option value="4">每季度复利</option>
+    <option value="12">每月复利</option>
+    <option value="365">每日复利</option>
+    <option value="0">连续复利</option>
+   </select></label>
+   <label><span>每月追加（元）</span><input id="c" inputmode="decimal"></label>
+   <label id="w-goal" hidden><span>目标金额（元）</span><input id="goal" inputmode="decimal"></label>
+  </form>
+  <p class="hint">默认数值为示例，可直接修改。金额可写成“10万”“1.5亿”；每月追加在月末存入，从存入起计息。</p>
+  <div class="row" id="pre">
+   <span class="k">示例场景</span>
+   <button type="button" class="chip" data-i="0">定期存款 3 年</button>
+   <button type="button" class="chip" data-i="1">每月定投 30 年</button>
+   <button type="button" class="chip" data-i="2">长期持有 40 年</button>
+   <button type="button" class="chip" data-i="3">信用卡欠款 3 年</button>
+   <button type="button" id="reset">恢复默认</button>
+  </div>
+ </div>
+</header>
+
+<section class="hero" aria-label="结果与增长图">
+ <div class="ro" id="out" aria-live="polite">
+  <p id="o1">20 年后的复利终值</p>
+  <p id="o2" class="big">—</p>
+  <p id="o3"></p>
+ </div>
+ <svg id="ch" role="img" aria-label="单利与复利余额随时间增长的面积图：朱红为复利，黑色为单利，虚线为累计投入"></svg>
+ <div class="tip" id="tip" hidden></div>
+</section>
+
+<section class="band facts" aria-label="关键数字与公式">
+ <div class="wrap">
+  <div class="figs" id="figs"></div>
+  <div class="fx" id="fx"></div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <div class="th"><h2>逐年明细</h2><button type="button" id="copy">复制明细</button></div>
+  <div class="scroll"><table id="tb"></table></div>
+ </div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const KEY='dfl-calc-v1';
+const D={mode:'fv',p:'100,000',r:'5',t:'20',m:'12',c:'0',goal:'1,000,000'};
+const PRE=[
+ {p:'100,000',r:'1.8',t:'3',m:'1',c:'0'},
+ {p:'0',r:'6',t:'30',m:'12',c:'2,000'},
+ {p:'100,000',r:'8',t:'40',m:'1',c:'0'},
+ {p:'10,000',r:'18',t:'3',m:'12',c:'0'}
+];
+const FIELDS=['p','r','t','m','c','goal'];
+const MN={1:'每年',2:'每半年',4:'每季度',12:'每月',365:'每日',0:'连续'};
+const KMAP={p:'P',r:'r',t:'t'};
+let S={...D};
+try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+
+const num=s=>{s=String(s??'').trim().replace(/[,，\s¥￥%元]/g,'');let k=1;if(s.endsWith('亿')){k=1e8;s=s.slice(0,-1)}else if(s.endsWith('万')){k=1e4;s=s.slice(0,-1)}const x=Number(s);return s===''||!isFinite(x)?NaN:x*k};
+const nf2=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const nfi=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
+const trim=s=>s.includes('.')?s.replace(/0+$/,'').replace(/\.$/,''):s;
+const money=x=>(x<0?'-¥':'¥')+nf2.format(Math.abs(x));
+const wan=x=>Math.abs(x)>=1e8?trim((x/1e8).toFixed(2))+' 亿元':Math.abs(x)>=1e4?trim((x/1e4).toFixed(2))+' 万元':'';
+const pct=(x,d=3)=>trim((x*100).toFixed(d))+'%';
+const yrs=x=>trim(x.toFixed(1))+' 年';
+const ym=t=>{const n=Math.round(t*12),y=Math.floor(n/12),m=n%12;return [y?y+' 年':'',m?m+' 个月':''].filter(Boolean).join(' ')||'0 个月'};
+const ymc=t=>ym(Math.ceil(t*12-1e-6)/12);
+const bigMoney=x=>{const s=nf2.format(x),i=s.lastIndexOf('.');return '¥'+s.slice(0,i)+'<span class="dec">'+s.slice(i)+'</span>'+(wan(x)?'<small>约 '+wan(x)+'</small>':'')};
+
+const g=(r,m,t)=>m?Math.pow(1+r/m,m*t):Math.exp(r*t);
+const months=t=>Math.floor(t*12+1e-9);
+const fvC=(v,t=v.t)=>{const N=months(t);let a=v.P*g(v.r,v.m,t);if(v.C&&N){const q=g(v.r,v.m,1/12);a+=v.C*g(v.r,v.m,t-N/12)*(Math.abs(q-1)<1e-12?N:(q**N-1)/(q-1))}return a};
+const fvS=(v,t=v.t)=>{const N=months(t);return v.P*(1+v.r*t)+v.C*N+v.C*v.r*(N*t-N*(N+1)/24)};
+const inv=(v,t=v.t)=>v.P+v.C*months(t);
+const FV={c:fvC,s:fvS};
+
+const solve=(k,key,v,goal)=>{
+ const f=x=>FV[k]({...v,[key]:x})-goal;
+ if(key==='P'){const A=f(1)-f(0);return A>0?Math.max(0,-f(0)/A):null}
+ let lo=0,hi=1;const cap=key==='r'?100:500;
+ if(f(lo)>=0)return 0;
+ while(f(hi)<0){if(hi>=cap)return null;hi*=2}
+ for(let i=0;i<100;i++){const mid=(lo+hi)/2;if(f(mid)>=0)hi=mid;else lo=mid}
+ return hi};
+
+const svg=$('ch'),out=$('out'),tip=$('tip');
+let cur=null,geo=null;
+
+const draw=()=>{
+ const v=cur,W=svg.clientWidth;if(!v||!W)return;
+ const abs=getComputedStyle(out).position==='absolute';
+ const top=abs?out.offsetTop+out.offsetHeight+30:30,AH=34;
+ svg.style.minHeight=(top+AH+170)+'px';
+ const H=svg.clientHeight,B=H-AH,T=Math.max(v.t,1/12);
+ const n=Math.round(Math.min(Math.max(W/3,80),480));
+ const pts=[];let mx=0;
+ for(let i=0;i<=n;i++){const t=T*i/n,c=fvC(v,t),s=fvS(v,t),k=inv(v,t);pts.push([t,c,s,k]);mx=Math.max(mx,c,s,k)}
+ mx=mx||1;
+ const X=t=>t/T*W,Y=val=>B-Math.max(0,val)/mx*(B-top);
+ const area=j=>'M0 '+B+pts.map(p=>'L'+X(p[0]).toFixed(1)+' '+Y(p[j]).toFixed(1)).join('')+'L'+W+' '+B+'Z';
+ const line=pts.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[3]).toFixed(1)).join('');
+ const e=pts[n],yc=Y(e[1]),ys=Y(e[2]);
+ let lab='';
+ if(ys-yc>44)lab+=`<text x="${W-18}" y="${(yc+ys)/2+12}" text-anchor="end" class="lc">复利</text>`;
+ else lab+=`<text x="${W-18}" y="${Math.min(yc,ys)-10}" text-anchor="end" class="la">复利</text>`;
+ if(B-ys>48)lab+=`<text x="${W-18}" y="${ys+28}" text-anchor="end" class="ls">单利</text>`;
+ const il=v.C?'累计投入':'本金';
+ if(B-Y(pts[0][3])>54)lab+=`<text x="16" y="${Y(pts[0][3])+22}" class="li">${il}</text>`;
+ else{const p=pts[Math.round(n*.55)];if(B-Y(p[3])>54)lab+=`<text x="${X(p[0])}" y="${Y(p[3])+22}" text-anchor="middle" class="li">${il}</text>`}
+ let ax=`<rect x="0" y="${B}" width="${W}" height="${AH}" class="ax"/>`;
+ const st=[1,2,5,10,20,25,50,100].find(s=>T/s<=W/72)||100;
+ for(let y=st;y<=T+1e-9;y+=st){const x=X(y),a=x<28?'start':x>W-28?'end':'middle';ax+=`<line x1="${x}" x2="${x}" y1="${B}" y2="${B+5}" class="tm"/><text x="${a=='end'?W-8:a=='start'?x+4:x}" y="${B+23}" text-anchor="${a}" class="tk">${y} 年</text>`}
+ if(T<st)ax+=`<text x="${W-8}" y="${B+23}" text-anchor="end" class="tk">${ym(T)}</text>`;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ svg.innerHTML=`<path d="${area(1)}" class="pc"/><path d="${area(2)}" class="ps"/>${v.P||v.C?`<path d="${line}" class="pi"/>`:''}${ax}${lab}<g id="hv" style="display:none"><line id="gh" y1="${top-10}" y2="${B}"/><line id="gl" y1="${top-10}" y2="${B}"/><circle id="gc" r="5"/><circle id="gs" r="5"/></g>`;
+ geo={W,B,top,T,X,Y,v};
+ tip.hidden=true;
+};
+
+const hover=e=>{
+ if(!geo)return;const R=svg.getBoundingClientRect(),G=geo,v=G.v;
+ let t=(e.clientX-R.left)/R.width*G.T;t=Math.min(G.T,Math.max(0,Math.round(t*12)/12));
+ const c=fvC(v,t),s=fvS(v,t),k=inv(v,t),x=G.X(t);
+ $('hv').style.display='';
+ for(const id of ['gh','gl']){$(id).setAttribute('x1',x);$(id).setAttribute('x2',x)}
+ $('gc').setAttribute('cx',x);$('gc').setAttribute('cy',G.Y(c));
+ $('gs').setAttribute('cx',x);$('gs').setAttribute('cy',G.Y(s));
+ tip.innerHTML=`<b>${t?'第 '+ym(t):'起点'}</b><span>复利 ${money(c)}</span><span>单利 ${money(s)}</span><span>投入 ${money(k)}</span>`;
+ tip.hidden=false;
+ const tw=tip.offsetWidth,th=tip.offsetHeight;
+ let lx=x+16;if(lx+tw>R.width-8)lx=x-16-tw;lx=Math.max(8,lx);
+ const ly=Math.max(4,Math.min(G.Y(c)-th/2,G.B-th-8));
+ tip.style.left=lx+'px';tip.style.top=(R.top-svg.parentNode.getBoundingClientRect().top+ly)+'px';
+};
+svg.addEventListener('pointermove',hover);
+svg.addEventListener('pointerdown',hover);
+svg.addEventListener('pointerleave',()=>{tip.hidden=true;const h=$('hv');if(h)h.style.display='none'});
+
+let rows=[];
+const render=(v,Fc,Fs)=>{
+ const I=inv(v),ear=g(v.r,v.m,1)-1,N=months(v.t);
+ const dbl=ear>0?Math.log(2)/Math.log(1+ear):null;
+ const sh=(a,b)=>b>0?'占终值 '+pct(a/b,1):'';
+ const F=[
+  ['累计投入',money(I),v.C?`本金 ${money(v.P)} + 追加 ${N} 期`:'全部为一次性本金'],
+  ['单利利息',money(Fs-I),sh(Fs-I,Fs)],
+  ['复利利息',money(Fc-I),sh(Fc-I,Fc),1],
+  ['实际年利率',pct(ear),`名义 ${pct(v.r)}，${MN[v.m]}计息`],
+  ['本金翻倍',dbl?yrs(dbl):'—',v.r>0?`72 法则估算 ${yrs(72/(v.r*100))} · 单利需 ${yrs(1/v.r)}`:'年利率为正时才会翻倍']
+ ];
+ $('figs').innerHTML=F.map(f=>`<div class="fig${f[3]?' hot':''}"><span class="k">${f[0]}</span><b>${f[1]}</b><span class="s">${f[2]}</span></div>`).join('');
+ const P=nfi.format(v.P),rp=pct(v.r,4),tt=trim(v.t.toFixed(4));
+ const sp=v.P*(1+v.r*v.t),cp=v.P*g(v.r,v.m,v.t);
+ $('fx').innerHTML=`<h3>计算公式</h3>
+  <p class="f">单利　F = P × (1 + r × t)</p>
+  ${v.P?`<p class="n">${P} × (1 + ${rp} × ${tt}) = ${money(sp)}</p>`:''}
+  <p class="f">复利　${v.m?'F = P × (1 + r ÷ m)<sup>m × t</sup>':'F = P × e<sup>r × t</sup>'}</p>
+  ${v.P?`<p class="n">${v.m?`${P} × (1 + ${rp} ÷ ${v.m})<sup>${trim((v.m*v.t).toFixed(2))}</sup>`:`${P} × e<sup>${rp} × ${tt}</sup>`} = ${money(cp)}</p>`:''}
+  ${v.C?`<p class="n" style="margin-top:10px">每月追加 ${money(v.C)}，共 ${N} 笔，每笔按存入后的剩余时间计息：单利部分合计 ${money(Fs-sp)}，复利部分合计 ${money(Fc-cp)}。</p>`:''}
+  <p class="e">P 本金，r 年利率，t 年数，m 每年计息次数（每日按 365 次）。实际年利率 = (1 + r ÷ m)<sup>m</sup> − 1。</p>`;
+ const T=v.t,ys=[];
+ for(let y=1;y<=Math.floor(T+1e-9);y++)ys.push(y);
+ if(T-Math.floor(T+1e-9)>1e-6)ys.push(T);
+ rows=ys.map(y=>{const c=fvC(v,y),s=fvS(v,y);return [Number.isInteger(y)?`第 ${y} 年`:ym(y),inv(v,y),s,c,c-s]});
+ $('tb').innerHTML='<thead><tr><th>年份</th><th>累计投入</th><th>单利余额</th><th>复利余额</th><th>复利多出</th></tr></thead><tbody>'+
+  rows.map(r=>`<tr><td>${r[0]}</td>${r.slice(1).map(x=>`<td>${nf2.format(x)}</td>`).join('')}</tr>`).join('')+'</tbody>';
+};
+
+const update=()=>{
+ const unk=S.mode==='fv'?null:S.mode,bad=[];
+ const P=num(S.p),r=num(S.r)/100,t=num(S.t),C=String(S.c).trim()===''?0:num(S.c),goal=num(S.goal),m=+S.m;
+ const chk=(id,ok)=>{const b=id!==unk&&!ok;$(id).setAttribute('aria-invalid',b);if(b)bad.push(id)};
+ chk('p',P>=0);chk('r',r>-1&&r<=10);chk('t',t>0&&t<=100);chk('c',C>=0);
+ if(unk)chk('goal',goal>0);else $('goal').setAttribute('aria-invalid',false);
+ document.querySelectorAll('#mode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.mode));
+ for(const id of ['p','r','t']){$(id).disabled=id===unk;$('w-'+id).classList.toggle('sv',id===unk)}
+ $('w-goal').hidden=!unk;
+ if(bad.length){
+  $('o1').textContent='请检查标红的输入';$('o2').textContent='—';
+  $('o3').textContent='本金和追加不能为负，年利率需大于 −100%、不超过 1000%，期限在 0 到 100 年之间。';
+  return}
+ const v={P,r,t,m,C},cv={...v};let sc=null,ss=null;
+ if(unk){
+  const key=KMAP[unk];sc=solve('c',key,v,goal);ss=solve('s',key,v,goal);
+  const use=sc??ss;if(use!=null)cv[key]=use;
+  if(sc!=null){$(unk).value=unk==='p'?nfi.format(sc):unk==='r'?trim((sc*100).toFixed(3)):trim(sc.toFixed(2));S[unk]=$(unk).value;save()}
+  if(!isFinite(cv[key])||cv[key]<=0&&key==='t'&&use==null){$('o1').textContent='在合理范围内无法达到目标';$('o2').textContent='—';$('o3').textContent='试试提高本金、年利率、期限或每月追加。';return}
+ }
+ const Fc=fvC(cv),Fs=fvS(cv);
+ if(!unk){
+  const d=Fc-Fs;
+  $('o1').textContent=`${trim(cv.t.toFixed(2))} 年后的复利终值`;
+  $('o2').innerHTML=bigMoney(Fc);
+  $('o3').innerHTML=`单利终值 ${money(Fs)} · 复利${d>=0?'多出':'少'} <b>${money(Math.abs(d))}</b>${Fs>0?`（${d>=0?'+':'−'}${pct(Math.abs(d)/Fs,1)}）`:''}`;
+ }else{
+  const lab={p:'需要本金',r:'需要年利率',t:'需要时间'}[unk];
+  const fm={p:money,r:x=>pct(x),t:yrs}[unk];
+  $('o1').textContent=`达到 ${money(goal)}，复利${lab}`;
+  $('o2').innerHTML=sc==null?'无法达到':unk==='p'?bigMoney(sc):fm(sc);
+  const pt=[];
+  if(sc==null)pt.push(unk==='t'?'复利 500 年内达不到':unk==='r'?'年利率超过 10000% 也达不到':'复利无法达到');
+  if(unk==='t'&&sc!=null)pt.push('约 '+ymc(sc));
+  pt.push(ss==null?'单利无法达到':`单利需 ${fm(ss)}`);
+  if(unk==='p'&&sc!=null&&ss!=null)pt.push(`复利可少投 <b>${money(ss-sc)}</b>`);
+  if(unk==='t'&&sc!=null&&ss!=null)pt.push(`复利快 <b>${yrs(ss-sc)}</b>`);
+  if(unk==='r'&&sc!=null&&ss!=null)pt.push(`复利低 <b>${trim(((ss-sc)*100).toFixed(3))} 个百分点</b>`);
+  $('o3').innerHTML=pt.join(' · ');
+ }
+ cur=cv;render(cv,Fc,Fs);draw();
+};
+
+const fill=()=>FIELDS.forEach(id=>$(id).value=S[id]);
+fill();
+for(const id of FIELDS){const el=$(id);el.addEventListener('input',()=>{S[id]=el.value;save();update()})}
+for(const id of ['p','c','goal'])$(id).addEventListener('blur',()=>{const el=$(id),x=num(el.value);if(!el.disabled&&x>=0){el.value=nfi.format(x);S[id]=el.value;save()}});
+$('f').addEventListener('submit',e=>e.preventDefault());
+document.querySelectorAll('#mode button').forEach(b=>b.addEventListener('click',()=>{S.mode=b.dataset.v;save();update()}));
+document.querySelectorAll('#pre .chip').forEach(b=>b.addEventListener('click',()=>{Object.assign(S,PRE[+b.dataset.i],{mode:'fv'});fill();save();update()}));
+$('reset').addEventListener('click',()=>{S={...D};fill();save();update()});
+$('copy').addEventListener('click',async()=>{
+ const btn=$('copy'),txt=['年份\t累计投入\t单利余额\t复利余额\t复利多出',...rows.map(r=>[r[0],...r.slice(1).map(x=>x.toFixed(2))].join('\t'))].join('\n');
+ try{await navigator.clipboard.writeText(txt);btn.textContent='已复制'}catch(e){btn.textContent='复制失败，请手动选择表格'}
+ setTimeout(()=>btn.textContent='复制明细',1800)});
+const ro=new ResizeObserver(()=>draw());ro.observe(svg);
+update();
+document.fonts?.ready?.then(()=>draw());
+}
+</script>
+</body>
+</html>
