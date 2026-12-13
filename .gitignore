@@ -18,6 +18,4 @@ coffee_film/audio/*.wav
 coffee_film/output/*
 !coffee_film/output/.gitkeep
 !coffee_film/output/*_web.mp4
-!coffee_film/output/from_bean_to_cup.mp4
-!coffee_film/output/from_bean_to_cup_email.mp4
 !coffee_film/output/*.jpg
