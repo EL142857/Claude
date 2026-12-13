@@ -701,7 +701,7 @@ def meta_state(f):
             els.append((FAR, 0.001, (1, 1, 1)))
             continue
         g = C.ease_out_cubic(min(1.0, (f - birth) / grow))
-        rv = rmax * (0.25 + 0.75 * g)
+        rv = rmax * g ** 0.8                     # grows from nothing (no pop)
         m = C.ease_in_cubic(C.clamp01((f - slide0) / slide_len))
         # slide toward the centre, getting absorbed into the pool
         p = Vector((x * (1 - m), y * (1 - m), 0))
