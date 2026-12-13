@@ -50,7 +50,7 @@ scene = C.setup_scene(FRAMES, args.quality, args.samples, args.res)
 # 8 default added cost without visible change here
 scene.cycles.transmission_bounces = 6
 scene.cycles.max_bounces = 8
-SPP_FINAL = {'A': 14, 'B': 12, 'C': 13}
+SPP_FINAL = {'A': 12, 'B': 12, 'C': 13}
 
 
 def key_final_samples():
