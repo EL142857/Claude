@@ -1,0 +1,78 @@
+{
+  "shot": "s05_extract",
+  "frames": 264,
+  "fps": 24,
+  "events": [
+    {
+      "t": 1,
+      "kind": "servo",
+      "end": 30,
+      "desc": "portafilter rises into the group head",
+      "intensity": 0.45
+    },
+    {
+      "t": 30,
+      "kind": "click",
+      "desc": "lift stops: lugs aligned in the collar, rim just under the gasket",
+      "intensity": 0.3
+    },
+    {
+      "t": 37,
+      "kind": "servo",
+      "end": 55,
+      "desc": "bayonet turn: lugs climb the collar ramps",
+      "intensity": 0.55
+    },
+    {
+      "t": 55,
+      "kind": "clack",
+      "desc": "lugs hit the ear stops: portafilter locked",
+      "intensity": 1.0
+    },
+    {
+      "t": 69,
+      "kind": "click",
+      "desc": "brew solenoid opens",
+      "intensity": 0.35
+    },
+    {
+      "t": 70,
+      "kind": "pump",
+      "end": 264,
+      "desc": "vibratory pump builds and holds 9 bar",
+      "intensity": 0.6
+    },
+    {
+      "t": 77,
+      "kind": "hiss",
+      "end": 264,
+      "desc": "soft pressure hiss in the group",
+      "intensity": 0.2
+    },
+    {
+      "t": 169,
+      "kind": "drip",
+      "desc": "single drop lands in the cup",
+      "intensity": 0.4
+    },
+    {
+      "t": 175,
+      "kind": "drip",
+      "desc": "single drop lands in the cup",
+      "intensity": 0.4
+    },
+    {
+      "t": 180,
+      "kind": "drip",
+      "desc": "single drop lands in the cup",
+      "intensity": 0.4
+    },
+    {
+      "t": 183,
+      "kind": "pour_liquid",
+      "end": 264,
+      "desc": "mouse-tail stream into the cup",
+      "intensity": 0.5
+    }
+  ]
+}
