@@ -199,7 +199,8 @@ def encode_email(a, fps, dur):
             *BT709, '-b:v', f'{vk}k',
             '-maxrate', f'{int(vk * 2.2)}k', '-bufsize', f'{int(vk * 4)}k', '-r', str(fps), '-passlogfile', log]
     run(base + ['-pass', '1', '-an', '-f', 'null', os.devnull])
-    run(base + ['-pass', '2', '-c:a', 'aac', '-b:a', f'{audio_k}k', '-movflags', '+faststart', a.email_out])
+    # the default 'twoloop' AAC coder overshoots on the intro's pure sub tone at 128-192k; 'fast' is clean
+    run(base + ['-pass', '2', '-c:a', 'aac', '-aac_coder', 'fast', '-b:a', f'{audio_k}k', '-movflags', '+faststart', a.email_out])
     for ext in ('-0.log', '-0.log.mbtree'):
         if os.path.exists(log + ext):
             os.remove(log + ext)
