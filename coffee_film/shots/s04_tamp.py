@@ -203,15 +203,22 @@ def mat_mound():
     nb.link(tc, 'Object', sep, 'Vector')
     rr = nb.math('SQRT', nb.math('ADD', nb.math('MULTIPLY', nb.out(sep, 'X'), nb.out(sep, 'X')),
                                  nb.math('MULTIPLY', nb.out(sep, 'Y'), nb.out(sep, 'Y'))))
-    rings = nb.math('SINE', nb.math('MULTIPLY', rr, 2 * math.pi / 0.06))
-    rings2 = nb.math('SINE', nb.math('MULTIPLY', rr, 2 * math.pi / 0.42))
-    rings = nb.math('ADD', nb.math('MULTIPLY', rings, 0.35), nb.math('MULTIPLY', rings2, 0.65))
     fine = nb.n('ShaderNodeTexNoise', Scale=260.0, Detail=2.0)
     nb.link(tc, 'Object', fine, 'Vector')
-    h_puck = nb.math('ADD', nb.math('MULTIPLY', rings, 0.5), nb.math('MULTIPLY', nb.out(fine, 'Factor'), 0.25))
-    col_p = nb.ramp(nb.out(nz, 'Factor'), [(0.3, (0.018, 0.0075, 0.0032)), (0.8, (0.034, 0.015, 0.0065))])
+    wob = nb.n('ShaderNodeTexNoise', Scale=2.2, Detail=2.0)
+    nb.link(tc, 'Object', wob, 'Vector')
+    rr_w = nb.math('ADD', rr, nb.math('MULTIPLY', nb.out(wob, 'Factor'), 0.05))
+    rings = nb.math('SINE', nb.math('MULTIPLY', rr_w, 2 * math.pi / 0.05))
+    # the faint imprint fades in and out across the face (uneven contact), never a perfect record groove
+    vis = nb.maprange(nb.out(wob, 'Factor'), 0.35, 0.7, 0.15, 1.0)
+    rings = nb.math('MULTIPLY', rings, vis)
+    edge = nb.maprange(rr, 2.80, 2.90, 0.0, 1.0)           # chamfer lip of the tamper face at the wall
+    h_puck = nb.math('ADD', nb.math('MULTIPLY', rings, 0.45), nb.math('MULTIPLY', nb.out(fine, 'Factor'), 0.22))
+    h_puck = nb.math('SUBTRACT', h_puck, nb.math('MULTIPLY', edge, 0.5))
+    col_p = nb.ramp(nb.out(nz, 'Factor'), [(0.3, (0.017, 0.0072, 0.0030)), (0.8, (0.032, 0.0145, 0.0062))])
+    col_p = nb.mix_rgb(nb.math('MULTIPLY', edge, 0.6), col_p, (0.008, 0.0038, 0.0018))
     col = nb.mix_rgb(press, col_l, col_p)
-    rough = nb.math('ADD', 0.85, nb.math('MULTIPLY', press, -0.17))
+    rough = nb.math('ADD', 0.85, nb.math('MULTIPLY', press, -0.37))
     h = nb.math('ADD', nb.math('MULTIPLY', h_loose, nb.math('SUBTRACT', 1.0, press)),
                 nb.math('MULTIPLY', h_puck, press))
     strength = nb.math('ADD', 0.55, nb.math('MULTIPLY', press, -0.05))
@@ -237,7 +244,7 @@ def mat_granule():
     nz = nb.n('ShaderNodeTexNoise', Scale=3.0, Detail=2.0)
     nb.link(tc, 'Object', nz, 'Vector')
     f = nb.math('ADD', nb.math('MULTIPLY', nb.out(oi, 'Random'), 0.75), nb.math('MULTIPLY', nb.out(nz, 'Factor'), 0.25))
-    col = nb.ramp(f, [(0.05, (0.010, 0.0055, 0.003)), (0.5, (0.030, 0.016, 0.0085)), (0.95, (0.070, 0.039, 0.020))])
+    col = nb.ramp(f, [(0.05, (0.008, 0.0042, 0.0022)), (0.5, (0.024, 0.0125, 0.0062)), (0.97, (0.058, 0.031, 0.015))])
     bs = nb.n('ShaderNodeBsdfPrincipled', Roughness=0.78)
     nb.t.links.new(col, C.sock(bs, 'Base Color'))
     C.sock(bs, 'Specular IOR Level').default_value = 0.22
@@ -261,7 +268,7 @@ POCKET_R = 3.08
 SLOT_W = 1.20                              # half width of the handle slot
 SLOT_FLOOR = -3.30
 BX0, BX1, BY0, BY1 = -6.2, 6.2, -6.6, 6.0  # block footprint (local); the slot opens toward -Y
-anod = C.mat_anodized('S04_StandAnod', color=(0.030, 0.031, 0.035), rough=0.36)
+anod = C.mat_anodized('S04_StandAnod', color=(0.030, 0.031, 0.035), rough=0.55)
 
 
 def rrect(x0, y0, x1, y1, r, n=6):
@@ -344,7 +351,7 @@ for o in (blk_lo, blk_hi):
 gap = math.degrees(math.asin((SLOT_W + 0.05) / 3.95)) + 2.0
 pad = C.lathe('StandPad', C.round_corners([(POCKET_R, BLOCK_TOP), (3.95, BLOCK_TOP), (3.95, PAD_TOP),
                                             (POCKET_R, PAD_TOP)], [0.0, 0.06, 0.06, 0.04], 3, closed=True),
-              192, C.mat_rubber('S04_Rubber', (0.012, 0.012, 0.012)), C.mat_rubber('S04_Rubber'), closed=True,
+              192, C.mat_rubber('S04_Rubber', (0.006, 0.006, 0.006)), C.mat_rubber('S04_Rubber'), closed=True,
               angle=360 - 2 * gap, start_angle=-90 + gap)
 pad.parent = stand_root
 # fasteners: four socket-head screws on the top face
@@ -354,7 +361,7 @@ for i, (sx, sy) in enumerate(((BX1 - 1.0, BY1 - 1.0), (BX0 + 1.0, BY1 - 1.0), (B
     sc.parent = stand_root
 # engraved size on the top face (right of the pocket)
 eng = C.text('StandEngrave', '58', 0.55, C.mat_engrave('S04_EngraveDark', (0.008, 0.008, 0.009)),
-             C.FONT_MONO_BOLD, 0.0, 'CENTER', loc=(4.6, -3.6, BLOCK_TOP + 0.002), rot=(0, 0, 90 + 40))
+             C.FONT_MONO_BOLD, 0.0, 'CENTER', loc=(4.6, -3.6, BLOCK_TOP + 0.002), rot=(0, 0, -90))
 eng.parent = stand_root
 eng2 = C.text('StandEngrave2', 'TAMP STATION  ·  58 MM', 0.2, C.mat_engrave('S04_EngraveDark'),
               C.FONT_MONO, 0.0, 'CENTER', loc=(0.0, BY1 - 0.55, BLOCK_TOP + 0.002), rot=(0, 0, 0))
@@ -365,7 +372,7 @@ eng2.parent = stand_root
 # =============================================================================
 R_WALL = A.BASKET_R_IN
 R_MESH = 2.935              # the surface edge tucks 0.015 into the basket wall (no visible gap)
-SPACING = 0.026
+SPACING = 0.021
 rng = random.Random(404)
 MOUND_C = Vector((0.35, 0.22))          # peak slightly off-centre (grinder chute)
 
@@ -379,9 +386,10 @@ def mound_z(x, y):
     edge = -0.16 + 0.08 * C.smoothstep(C.clamp01((R_WALL - r) / 0.6))
     z = edge + dome * C.smoothstep(C.clamp01((R_WALL - r) / 0.55))
     p = Vector((x, y, 0.0))
-    z += 0.075 * noise.noise(p * 0.9 + Vector((3.1, 7.7, 1.3)))
-    z += 0.030 * noise.noise(p * 3.1 + Vector((-5.0, 2.0, 9.0)))
-    z += 0.012 * noise.noise(p * 9.0 + Vector((11.0, -4.0, 2.0)))
+    z += 0.085 * noise.noise(p * 0.9 + Vector((3.1, 7.7, 1.3)))
+    z += 0.045 * noise.noise(p * 2.6 + Vector((-5.0, 2.0, 9.0)))
+    z += 0.020 * noise.noise(p * 7.0 + Vector((11.0, -4.0, 2.0)))
+    z += 0.008 * noise.noise(p * 19.0 + Vector((1.0, 4.0, -2.0)))
     return min(z, -0.04 + 3.0 * max(0.0, R_WALL - 0.05 - r)) if r > R_WALL - 0.4 else z
 
 
@@ -445,12 +453,12 @@ rg = random.Random(4041)
 for v in me.vertices:
     r = math.hypot(v.co.x, v.co.y)
     i = v.index
-    clump = rg.random() < 0.035
+    clump = rg.random() < 0.07
     g_on.data[i].value = 1.0 if r < R_WALL - 0.07 else 0.0
     g_id.data[i].value = (3 + rg.randrange(2)) if clump else rg.randrange(3)
     g_rot.data[i].vector = (rg.random() * 6.283, rg.random() * 6.283, rg.random() * 6.283)
-    s = 0.020 + 0.022 * rg.random() ** 1.6
-    g_sc.data[i].value = s * (1.9 if clump else 1.0)
+    s = 0.013 + 0.016 * rg.random() ** 1.5
+    g_sc.data[i].value = s * (2.0 + 0.9 * rg.random() if clump else 1.0)
     g_lift.data[i].value = rg.uniform(-0.25, 0.15)
 mound.parent = pf['root']
 mound.matrix_parent_inverse = Matrix.Identity(4)
@@ -466,7 +474,7 @@ def grain_mesh(name, seed, clump=False):
     parts = 1 if not clump else 5
     for p in range(parts):
         mat = Matrix.Identity(4)
-        res = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0 if not clump else 0.55)
+        res = bmesh.ops.create_icosphere(bm, subdivisions=1 if not clump else 2, radius=1.0 if not clump else 0.55)
         off = Vector((0, 0, 0)) if p == 0 else Vector((gr.uniform(-0.6, 0.6), gr.uniform(-0.6, 0.6),
                                                        gr.uniform(-0.2, 0.3)))
         ax = Vector((gr.uniform(0.7, 1.25), gr.uniform(0.7, 1.2), gr.uniform(0.55, 0.9)))
@@ -477,7 +485,7 @@ def grain_mesh(name, seed, clump=False):
     bm.to_mesh(m)
     bm.free()
     for poly in m.polygons:
-        poly.use_smooth = False
+        poly.use_smooth = clump
     ob = bpy.data.objects.new(name, m)
     gcoll.objects.link(ob)
     C.assign(ob, mat_granule())
@@ -664,7 +672,7 @@ def level(f):
 
 
 # ---- motion-control press: round column behind the stand, rotating carriage + arm, split clamp on the grip
-COL_Y = 11.5                    # column axis (PF-local, behind the basket)
+COL_Y = 14.5                    # column axis (PF-local, behind the basket)
 COL_R = 0.95
 Z_UP = 7.5                      # face height after the lift
 SWING_DEG = 105.0
@@ -673,7 +681,7 @@ CLAMP_Z0, CLAMP_Z1 = 7.28, 7.76  # on the grip (handle-local z), above the knurl
 ARM_Z = (CLAMP_Z0 + CLAMP_Z1) / 2
 COL_TOP = Z_UP + ARM_Z + 3.4
 press_mat = C.mat_anodized('S04_PressAnod', color=(0.032, 0.033, 0.037), rough=0.32)
-col_steel = C.mat_metal('S04_GroundSteel', (0.80, 0.80, 0.81), 0.12, 'turned', scale=0.5, axis='Z', aniso=0.5)
+col_steel = C.mat_metal('S04_GroundSteel', (0.62, 0.62, 0.63), 0.2, 'turned', scale=0.5, axis='Z', aniso=0.5)
 press_root = C.empty('PressRoot', size=2.0)
 press_root.parent = stand_root
 press_root.location = (0.0, COL_Y, 0.0)
@@ -768,7 +776,74 @@ def camA_loc(f):
 
 C.bake_loc(camA, camA_loc, 1, F_B - 1)
 C.bake_loc(tgtA, lambda f: CA + Vector((0, 0, -0.15)), 1, F_B - 1)
-C.bake_loc(focA, lambda f: pfw(0.35, 0.22, 0.6), 1, F_B - 1)
+
+
+def focA_loc(f):
+    """Rack focus: from the near basket lip to the mound's crest (f4 -> f30)."""
+    u = C.smootherstep(C.remap(f, 4, 30))
+    az = math.radians(C.lerp(-8.0, 12.0, C.ease_in_out_sine(C.remap(f, 1, F_B + 4))))
+    lip = Vector((2.98 * math.cos(az), 2.98 * math.sin(az), 0.0))
+    crest = Vector((0.6, 0.3, 0.55))
+    return pfw(*C.lerp(tuple(lip), tuple(crest), u))
+
+
+C.bake_loc(focA, focA_loc, 1, F_B - 1)
+
+# a few loose grains settle down the near slope during the macro (deterministic paths)
+settle_rng = random.Random(4077)
+grain_srcs = [o for o in gcoll.objects if o.name.startswith('Grain')]
+
+
+def grad_mound(x, y, h=0.01):
+    return Vector(((mound_z(x + h, y) - mound_z(x - h, y)) / (2 * h), (mound_z(x, y + h) - mound_z(x, y - h)) / (2 * h)))
+
+
+ROLLERS = []
+for k in range(9):
+    src = grain_srcs[k % len(grain_srcs)]
+    ob = C.link(bpy.data.objects.new(f'SettleGrain{k}', src.data))
+    ob.parent = pf['root']
+    rad = settle_rng.uniform(0.022, 0.032)
+    ob.scale = (rad, rad, rad)
+    a0 = math.radians(settle_rng.uniform(-50, 55))
+    r0 = settle_rng.uniform(0.25, 0.85)
+    p0 = Vector((MOUND_C.x + r0 * math.cos(a0), MOUND_C.y + r0 * math.sin(a0)))
+    fs = settle_rng.uniform(3, 34)
+    dur = settle_rng.uniform(10, 18)
+    dist = settle_rng.uniform(0.45, 1.1)
+    # trace the downhill path once (steepest descent), then move along it with an ease-out roll
+    path, q = [p0.copy()], p0.copy()
+    for _ in range(60):
+        g = grad_mound(q.x, q.y)
+        if g.length < 1e-6:
+            break
+        q = q - g.normalized() * (dist / 60)
+        path.append(q.copy())
+    ROLLERS.append((ob, path, fs, dur, rad, settle_rng.uniform(0, 6.28)))
+
+
+def roller_state(spec, f):
+    ob, path, fs, dur, rad, ph = spec
+    u = C.clamp01((f - fs) / dur)
+    u = 1 - (1 - u) ** 2.2                       # starts rolling, slows as it settles
+    i = u * (len(path) - 1)
+    i0 = min(int(i), len(path) - 2)
+    t = i - i0
+    p = path[i0].lerp(path[i0 + 1], t)
+    z = mound_z(p.x, p.y) + rad * 0.55
+    roll = (u * (len(path) - 1)) * (dist_len(path) / max(1, len(path) - 1)) / rad
+    return Vector((p.x, p.y, z)), roll + ph
+
+
+def dist_len(path):
+    return sum((path[i + 1] - path[i]).length for i in range(len(path) - 1))
+
+
+for spec in ROLLERS:
+    ob = spec[0]
+    C.bake_loc(ob, lambda f, sp=spec: roller_state(sp, f)[0], 1, F_B)
+    C.bake(ob, 'rotation_euler', lambda f, sp=spec: (roller_state(sp, f)[1], 0.4 * roller_state(sp, f)[1], 0.0), 1, F_B)
+    C.hide_between(ob, lambda f: f < F_B, 1, F_B + 1)
 
 # --- B: three-quarter low; tamper descends, touches, compresses, click ---
 camB, tgtB, focB = make_cam('B', 75, 16)
@@ -776,7 +851,7 @@ camB, tgtB, focB = make_cam('B', 75, 16)
 
 def camB_loc(f):
     u = C.ease_in_out_sine(C.remap(f, F_B, F_C))
-    return pfo(C.lerp(-64.0, -54.0, u), C.lerp(8.0, 6.0, u), C.lerp(44.0, 28.0, u), RIM + Vector((0, 0, 2.0)))
+    return pfo(C.lerp(-64.0, -54.0, u), C.lerp(9.0, 13.0, u), C.lerp(44.0, 28.0, u), RIM + Vector((0, 0, 2.0)))
 
 
 def tgtB_loc(f):
@@ -834,25 +909,63 @@ L('RimL', 140, 14, 40, RIM + Vector((0, 0, 2)), (1.6, 30), 3.2, 7000, 45)
 L('RimR', 35, 16, 40, RIM + Vector((0, 0, 2)), (1.6, 30), 2.6, 7000, 45)
 L('Top', 180, 82, 45, RIM, (30, 30), 0.18, 6000)
 # A: low back strip that rims the mound's silhouette, and a grazing side light for granules
-L('A_Back', 95, 17, 22, CA, (10, 1.2), 4.0, 6500, 60, 'A')
-L('A_Graze', -20, 9, 20, CA, (5, 3), 0.9, 5200, 90, 'A')
-L('A_Soft', -100, 40, 25, CA, (12, 8), 0.5, 5600, 180, 'A')
+L('A_Back', 95, 13, 22, CA, (10, 1.2), 6.0, 6500, 60, 'A')
+ag = L('A_Graze', -20, 9, 20, CA, (5, 3), 0.8, 5200, 90, 'A')
+
+
+def agraze_loc(f):
+    return pfo(C.lerp(-38.0, -5.0, C.ease_in_out_sine(C.remap(f, 1, F_B))), 9, 20, CA)
+
+
+C.bake_loc(ag, agraze_loc, 1, F_B)
+C.bake(ag, 'rotation_euler', lambda f: (CA - agraze_loc(f)).to_track_quat('-Z', 'Y').to_euler(), 1, F_B)
+L('A_Soft', -100, 40, 25, CA, (12, 8), 0.3, 5600, 180, 'A')
 L('B_Soft', -130, 45, 30, RIM, (12, 8), 0.5, 5600, 180, 'B')
+L('B_Mound', -40, 16, 24, RIM + Vector((0, 0, 0.3)), (8, 4), 1.4, 5600, 90, 'B')
 # C: raking light across the puck surface (reveals the imprint), mirror box for the rim flange
-L('C_Rake', 160, 30, 28, RIM, (14, 3), 0.7, 6000, 60, 'C')
+L('C_Rake', 160, 30, 28, RIM, (14, 3), 0.9, 6000, 60, 'C')
+# soft box on the mirror direction of the final top-down view: a satin sheen gradient across the puck
+L('C_Sheen', 8, 62, 30, RIM + Vector((0, 0, PUCK_Z)), (9, 14), 2.2, 6000, 180, 'C')
+# the stand only: a soft gradient on the slab top in C, a thin chamfer line in B
+L('C_Stand', 20, 58, 40, RIM + Vector((0, 0, BLOCK_TOP)), (22, 30), 0.8, 6000, 180, 'C')
+L('B_StandEdge', 120, 12, 40, RIM + Vector((0, 0, BLOCK_TOP)), (40, 1.5), 0.35, 7000, 60, 'B')
 
 # the counter only takes the soft key / top: grazing rims would paint glossy pools on it
 no_counter = bpy.data.collections.new('S04_NoCounter')
 no_counter.objects.link(ctr)
 no_counter.collection_objects[0].light_linking.link_state = 'EXCLUDE'
-for ln in ('RimL', 'RimR', 'A_Back', 'A_Graze', 'C_Rake'):
+for ln in ('A_Back', 'A_Graze', 'C_Rake'):
     bpy.data.objects[ln].light_linking.receiver_collection = no_counter
+# the cool rim strips are for the steel: on the grounds they bleach the brown to tan
+no_cm = bpy.data.collections.new('S04_NoCounterNoMound')
+no_cm.objects.link(ctr)
+no_cm.objects.link(mound)
+for ob in (blk_lo, blk_hi):        # its flat top mirrors the grazing strips as a white sheet
+    no_cm.objects.link(ob)
+for co in no_cm.collection_objects:
+    co.light_linking.link_state = 'EXCLUDE'
+for ln in ('RimL', 'RimR'):
+    bpy.data.objects[ln].light_linking.receiver_collection = no_cm
 # the big overhead soft box would mirror flat on the satin puck (milky): keep it for the metal
 no_mound = bpy.data.collections.new('S04_NoMound')
 no_mound.objects.link(mound)
 no_mound.collection_objects[0].light_linking.link_state = 'EXCLUDE'
 bpy.data.objects['Top'].light_linking.receiver_collection = no_mound
-bpy.data.objects['Key'].light_linking.receiver_collection = no_mound
+no_mound_stand = bpy.data.collections.new('S04_NoMoundStand')
+for ob in (mound, blk_lo, blk_hi):
+    no_mound_stand.objects.link(ob)
+for co in no_mound_stand.collection_objects:
+    co.light_linking.link_state = 'EXCLUDE'
+bpy.data.objects['Key'].light_linking.receiver_collection = no_mound_stand
+only_mound = bpy.data.collections.new('S04_OnlyMound')
+only_mound.objects.link(mound)
+bpy.data.objects['C_Sheen'].light_linking.receiver_collection = only_mound
+bpy.data.objects['B_Mound'].light_linking.receiver_collection = only_mound
+only_stand = bpy.data.collections.new('S04_OnlyStand')
+for ob in (blk_lo, blk_hi):
+    only_stand.objects.link(ob)
+for ln in ('C_Stand', 'B_StandEdge'):
+    bpy.data.objects[ln].light_linking.receiver_collection = only_stand
 
 # =============================================================================
 # EVENTS
