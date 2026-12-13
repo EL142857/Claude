@@ -54,6 +54,24 @@ DEFAULT_EVENTS = {  # used only if a shot has not written renders/<shot>/events.
 }
 
 
+# continuous textures whose fade-out should straddle the cut instead of stopping dead on it
+TAIL_OVER_CUT = {'grind': 0.5, 'pour_dry': 0.55}
+# per-shot level automation: (shot frame, dB, ramp s, kinds) -- e.g. pull the grinder back once the
+# picture leaves the burrs for the chute so the section is not one stationary broadband block
+LEVEL_AUTOMATION = {'s03_grind': [(141, -5.0, 0.35, ('grind', 'pour_dry', 'motor'))]}
+
+
+def automation_gain(e, n):
+    g = np.ones(n)
+    for f, db, ramp, kinds in LEVEL_AUTOMATION.get(e.get('shot'), []):
+        if e['kind'] not in kinds:
+            continue
+        tc = (starts[e['shot']] + f - 1) / FPS - e['t0']  # seconds into the event
+        k = np.clip((t_axis(n) - tc) / ramp, 0, 1)
+        g *= 1.0 + (10 ** (db / 20) - 1.0) * k
+    return g
+
+
 def load_events():
     out = []
     for s in TL['shots']:
@@ -67,7 +85,7 @@ def load_events():
         for e in evs:
             t0 = (starts[s['id']] + e['t'] - 1) / FPS
             t1 = (starts[s['id']] + e['end'] - 1) / FPS if e.get('end') else None
-            t1 = min(t1, SHOT_END[s['id']] + 0.25) if t1 else None
+            t1 = min(t1, SHOT_END[s['id']] + TAIL_OVER_CUT.get(e['kind'], 0.25)) if t1 else None
             out.append(dict(e, shot=s['id'], t0=t0, t1=t1))
     return out
 
@@ -573,25 +591,25 @@ def sfx_crackle(dur, intensity=1.0):
 def sfx_grind(dur, intensity=1.0):
     n = int(dur * SR)
     t = t_axis(n)
-    fade = np.clip(t / 0.15, 0, 1) * np.clip((dur - t) / 0.3, 0, 1)
+    fade = np.clip(t / 0.15, 0, 1) * np.clip((dur - t) / 0.7, 0, 1) ** 1.5
     env = lp(np.abs(noise(n)), 30)  # crunch bursts
     env = env / (env.max() + 1e-9)
     # fracture crackle: a dense stream of short, randomly weighted impulses through two resonant bands
     # (reads as beans cracking between steel rather than a stationary hiss wall)
     imp = (RNG.random(n) < 900 / SR).astype(float) * RNG.uniform(0.2, 1.0, n) ** 2
-    crack = bp(signal.lfilter([1], [1, -0.55], imp), 1200, 3800) * 3.2 + bp(imp, 3800, 6500) * 1.2
-    bed = bp(noise(n), 350, 2600) * 0.22  # soft continuous body, no top-octave hiss
+    crack = bp(signal.lfilter([1], [1, -0.55], imp), 1200, 3800) * 3.2 + bp(imp, 3800, 6500) * 0.6
+    bed = lp(bp(noise(n), 350, 2600), 1800) * 0.22  # soft continuous body, no presence-band hiss
     x = (crack + bed) * (0.45 + 1.1 * env)
     x += 0.45 * lp(noise(n), 260) * env  # low burr rumble
-    x = lp(x, 7000)
+    x = lp(x, 4500)
     return x * fade * intensity
 
 
 def sfx_pour_dry(dur, intensity=1.0):
     n = int(dur * SR)
     t = t_axis(n)
-    fade = np.clip(t / 0.25, 0, 1) * np.clip((dur - t) / 0.4, 0, 1)
-    x = bp(noise(n), 2500, 8000) * 0.32  # sandy stream, top octave rolled off
+    fade = np.clip(t / 0.25, 0, 1) * np.clip((dur - t) / 0.8, 0, 1) ** 1.5
+    x = bp(noise(n), 2500, 6000) * 0.32  # sandy stream, top octave rolled off
     sparse = (RNG.random(n) < 0.02).astype(float) * RNG.uniform(0, 1, n)
     x += bp(signal.lfilter([1], [1, -0.4], sparse), 2500, 9000) * 1.5
     x *= 0.8 + 0.2 * lp(noise(n), 6) * 10
@@ -656,7 +674,7 @@ def sfx_chime(intensity=1.0):
 def build_sfx(events):
     fx = Bus()
     gains = dict(click=0.55, clack=0.9, thud=0.8, tick=0.45, whoosh=0.35, servo=0.4, motor=0.17, rumble=0.42,
-                 crackle=0.45, grind=0.50, pour_dry=0.50, pour_liquid=0.35, drip=0.35, pump=0.30, hiss=0.12,
+                 crackle=0.45, grind=0.22, pour_dry=0.32, pour_liquid=0.35, drip=0.35, pump=0.30, hiss=0.12,
                  impact=0.55, chime=0.16, slide=0.2)
     for e in events:
         k = e['kind']
@@ -699,6 +717,7 @@ def build_sfx(events):
             x = sfx_chime(it)
         else:
             continue
+        x = x * automation_gain(e, x.shape[-1])
         fx.add(e['t0'], x, gains.get(k, 0.3), pan)
     return fx
 

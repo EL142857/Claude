@@ -13,6 +13,7 @@ import json
 import math
 import os
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -131,10 +132,11 @@ def draw_label(shot, f):
         return None
     out = ease_in_out(ramp(lf, LABEL_HOLD_END, LABEL_LEN))
     vis = 1.0 - out
-    x0, y0, w, h = 60, 840, 820, 200
+    x0, y0, w, h = 0, 740, 1060, 340  # big enough that the scrim fades out inside it (no hard edges)
     c = Canvas(x0, y0, w, h)
     X = 96
     base = 988  # baseline of the name line
+    scrim = label_scrim(w, h, X - x0 + 260, base - y0 - 30, 0.55 * ease_out(ramp(lf, 0, 16)) * vis)
     # registration tick + hairline
     hl = ease_out(ramp(lf, 0, 16))
     c.line(X, base - 66, X + 330 * hl, base - 66, with_alpha(GREY, 0.75 * vis), 1.0)
@@ -159,8 +161,18 @@ def draw_label(shot, f):
     if k > 0:
         s = shot['spec'][:k]
         cursor = '_' if k < n and (lf // 3) % 2 == 0 else ''
-        c.text(X, base + 24, s + cursor, 'mono', 15, with_alpha(GREY, 0.85 * vis), tracking=0.10)
-    return place(c.down(), x0, y0)
+        c.text(X, base + 26, s + cursor, 'mono', 19, with_alpha(GREY, vis), tracking=0.08)
+    return place(Image.alpha_composite(scrim, c.down()), x0, y0)
+
+
+def label_scrim(w, h, cx, cy, strength):
+    """Soft elliptical dark scrim behind the chapter label, so it holds over bright metal."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    d = ((xx - cx) / 520.0) ** 2 + ((yy - cy) / 165.0) ** 2
+    a = np.clip(1.0 - d, 0, 1) ** 1.6 * strength
+    rgba = np.zeros((h, w, 4), np.uint8)
+    rgba[..., 3] = np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8)
+    return Image.fromarray(rgba, 'RGBA')
 
 
 # ---- intro -------------------------------------------------------------------------
@@ -183,7 +195,7 @@ def draw_intro(f):
     c.text(cx, cy + 58 - dy * 0.5, TL['title_zh'], 'zh_light', 30, with_alpha(WHITE, 0.92 * a), tracking=0.32,
            anchor='ms')
     a = ease_out(ramp(f, 26, 46)) * fade_out
-    c.text(cx, H - 96, 'A STUDY IN PRECISION  ·  Nº 01', 'mono', 14, with_alpha(GREY, 0.7 * a), tracking=0.22,
+    c.text(cx, H - 96, 'A STUDY IN PRECISION  ·  Nº 01', 'mono', 18, with_alpha(GREY, 0.95 * a), tracking=0.16,
            anchor='ms')
     # registration corners
     a = ease_out(ramp(f, 4, 24)) * fade_out * 0.55
@@ -226,13 +238,13 @@ def draw_outro(f, last_frame=None):
         if k > 0:
             img = Image.blend(img, last_frame.convert('RGB'), k)
     c = Canvas(0, 0, W, H)
-    a = ease_out(ramp(f, 22, 38)) * (1 - ease_in_out(ramp(f, n - 18, n - 4)))
+    a = ease_out(ramp(f, 10, 22)) * (1 - ease_in_out(ramp(f, n - 9, n - 1)))
     cx, cy = W / 2, H / 2
-    c.text(cx, cy - 6, 'MODELLED, ANIMATED & RENDERED IN BLENDER 5.3 · CYCLES', 'mono', 14,
-           with_alpha(GREY, 0.8 * a), tracking=0.2, anchor='ms')
-    c.text(cx, cy + 22, 'SCORE & SOUND SYNTHESISED PROCEDURALLY', 'mono', 14,
-           with_alpha(GREY, 0.6 * a), tracking=0.2, anchor='ms')
-    c.line(cx - 40, cy - 40, cx + 40, cy - 40, with_alpha(AMBER, a), 1.5)
+    c.text(cx, cy - 4, 'MODELLED, ANIMATED & RENDERED IN BLENDER · CYCLES', 'mono', 22,
+           with_alpha(WHITE, 0.92 * a), tracking=0.12, anchor='ms')
+    c.text(cx, cy + 36, 'SCORE & SOUND SYNTHESISED PROCEDURALLY', 'mono', 22,
+           with_alpha(GREY, a), tracking=0.12, anchor='ms')
+    c.line(cx - 40, cy - 46, cx + 40, cy - 46, with_alpha(AMBER, a), 1.5)
     ov = c.down()
     img.paste(ov, (0, 0), ov)
     return img
