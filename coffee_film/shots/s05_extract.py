@@ -961,7 +961,7 @@ keyC = C.area_light('KeyC', SC + C.orbit((0, 0, 0), 34, -95, 26), SC, (20, 14), 
 rimCR = C.area_light('RimCR', SC + C.orbit((0, 0, 0), 26, 115, 12), SC, (1.2, 22), 2.6, 7000, spread_deg=40)
 rimCL = C.area_light('RimCL', SC + C.orbit((0, 0, 0), 28, -140, 12), SC, (1.2, 22), 2.0, 7000, spread_deg=40)
 spec = C.area_light('DropSpecC', Vector((0, 0, BASKET_BOTTOM)) + C.orbit((0, 0, 0), 20, -45, -25),
-                    Vector((0, 0, BASKET_BOTTOM)), (6, 3), 0.35, 6500)
+                    Vector((0, 0, BASKET_BOTTOM)), (6, 3), 1.6, 6500)
 cremaC = C.area_light('CremaC', Vector((0, 0, 4.5)) + C.orbit((0, 0, 0), 16, -60, 58), Vector((0, 0, 4.0)),
                       (6, 6), 0.9, 5600)
 crema_rx = bpy.data.collections.new('S05CremaRx')       # rakes the crema surface only
@@ -972,7 +972,6 @@ for L in (keyC, rimCR, rimCL, spec, cremaC):
     L.visible_transmission = False     # no hard light shapes refracted through the double-wall glass
 spec_rx = bpy.data.collections.new('S05DropSpecRx')     # droplet glints only (it mirrored in the cup)
 spec_rx.objects.link(meta)
-spec_rx.objects.link(pf['basket'])
 spec.light_linking.receiver_collection = spec_rx
 
 # the black panel behind should stay near-black: keep the big sources off it
@@ -994,6 +993,7 @@ for co in no_gglass.collection_objects:
     co.light_linking.link_state = 'EXCLUDE'
 keyB.light_linking.receiver_collection = no_gglass
 glintB.light_linking.receiver_collection = no_gglass
+stripB.light_linking.receiver_collection = no_gglass
 # the A key only shapes the portafilter + collar; the mirror-turned group body takes it as a clipped stripe
 no_body = bpy.data.collections.new('S05NoBody')
 for o in (panel, gbody, neck, flange):
