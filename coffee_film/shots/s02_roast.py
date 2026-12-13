@@ -573,7 +573,10 @@ def simulate():
         bpy.data.meshes.remove(me)
     scene.frame_set(1)
     os.makedirs(cdir, exist_ok=True)
-    np.savez(path, loc=loc, quat=quat, var=var)
+    # atomic write: parallel render processes may start without a cache at the same time
+    tmp = f'{path}.{os.getpid()}.tmp.npz'
+    np.savez(tmp, loc=loc, quat=quat, var=var)
+    os.replace(tmp, path)
     print(f'[s02] sim done in {time.time() - t0:.0f}s -> {path}')
     return loc, quat, var
 
