@@ -105,7 +105,10 @@ def world_to_image(world, res=(2048, 1024)):
     nb.link(tc, 'Generated', nrm, 0)
     sep = nb.n('ShaderNodeSeparateXYZ')
     nb.link(nrm, 'Vector', sep, 'Vector')
+    rot = nb.n('ShaderNodeValue')          # keyed per camera setup (world azimuth offset, in turns)
+    rot.name = 'S05WorldRot'
     u = nb.math('ADD', nb.math('MULTIPLY', nb.math('ARCTAN2', nb.out(sep, 'Y'), nb.out(sep, 'X')), 0.5 / math.pi), 0.5)
+    u = nb.math('SUBTRACT', u, rot.outputs[0])
     v = nb.math('ADD', nb.math('MULTIPLY', nb.math('ARCSINE', nb.out(sep, 'Z')), 1.0 / math.pi), 0.5)
     uv = nb.n('ShaderNodeCombineXYZ')
     nb.t.links.new(u, uv.inputs[0])
@@ -127,6 +130,15 @@ def world_to_image(world, res=(2048, 1024)):
 
 C.setup_world(strength=WORLD_STRENGTH)
 world_to_image(scene.world)
+# setup C: swing the studio strips (az 35 / 145) 55 deg so they are not refracted as hard
+# white bars straight through the middle of the double-wall glass
+_wr = scene.world.node_tree.nodes['S05WorldRot'].outputs[0]
+for _f in range(1, FRAMES + 1):
+    _wr.default_value = (55.0 / 360.0) if _f >= 121 else 0.0
+    _wr.keyframe_insert('default_value', frame=_f)
+for _fc in C.fcurves_of(scene.world.node_tree):
+    for _kp in _fc.keyframe_points:
+        _kp.interpolation = 'CONSTANT'
 
 
 # =============================================================================
@@ -579,7 +591,7 @@ C.bake_rot(pf_root, lambda f: (0.0, 0.0, pf_state(f)[1]))
 # =============================================================================
 cup = A.make_glass_cup('Cup', loc=(0, 0, 0), mark_angle=-140)
 BASKET_BOTTOM = Z_LOCK + A.BASKET_FLOOR_BOTTOM_Z       # world z of the basket underside (locked)
-ML_END = 34.0
+ML_END = 42.0
 FLOW_ML_PER_F = ML_END / (FRAMES - F_STREAM + 4)
 DROP_ML = 0.35
 
@@ -680,11 +692,11 @@ def meta_state(f):
     if cs <= 0:
         cone = [(FAR, 0.001, (1, 1, 1))] * N_CONE
     else:
-        cone = [(Vector((0, 0, zb + 0.05)), (0.75 * cs + 0.05) / META_K, (1.0, 1.0, 0.11)),
-                (Vector((0, 0, zb - 0.10 * cs)), (0.12 * cs + 0.03) / META_K, (1.0, 1.0, 1.4)),
-                (Vector((0, 0, zb - 0.24 * cs)), (0.075 * cs + 0.02) / META_K, (1.0, 1.0, 2.2))]
+        cone = [(Vector((0, 0, zb + 0.05)), (0.50 * cs + 0.05) / META_K, (1.0, 1.0, 0.10)),
+                (Vector((0, 0, zb - 0.08 * cs)), (0.09 * cs + 0.03) / META_K, (1.0, 1.0, 1.5)),
+                (Vector((0, 0, zb - 0.20 * cs)), (0.06 * cs + 0.02) / META_K, (1.0, 1.0, 2.4))]
     els += cone
-    z_tip = zb - 0.24 * cone_size(f) - 0.12
+    z_tip = zb - 0.20 * cone_size(f) - 0.10
     # stream
     surf = A.CUP_INNER_FLOOR + cup_level(f) * (A.CUP_FILL_TOP - A.CUP_INNER_FLOOR) + cup_crema(f) * 0.5
     surf = max(surf, A.CUP_INNER_FLOOR + 0.05)
@@ -770,19 +782,20 @@ camA.name = 'CamA_Lock'
 
 
 def camA_pose(f):
-    """Low 3/4 from the front-left, looking up into the collar; slow arc + rise."""
+    """Low, from the left side, looking up into the collar; slow arc + rise.  The handle
+    swings across the frame (front-left -> front) as the bayonet locks."""
     u = C.ease_in_out_sine(C.remap(f, 1, F_B))
-    az = math.radians(C.lerp(-152.0, -138.0, u))
-    el = math.radians(C.lerp(-13.0, -8.0, u))
-    dist = C.lerp(34.0, 29.0, u)
-    tgt = Vector((0.0, -0.5, Z_G - C.lerp(2.4, 1.0, u)))
+    az = math.radians(C.lerp(-176.0, -160.0, u))
+    el = math.radians(C.lerp(-12.0, -7.0, u))
+    dist = C.lerp(40.0, 34.0, u)
+    tgt = Vector((0.0, -1.5, Z_G - C.lerp(1.2, 0.2, u)))
     cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
     return cam, tgt
 
 
 C.bake_loc(camA, lambda f: camA_pose(f)[0], 1, F_B)
 C.bake_loc(tgtA, lambda f: camA_pose(f)[1], 1, F_B)
-C.bake_loc(focA, lambda f: (-3.0, -1.5, Z_G - 0.6), 1, F_B)
+C.bake_loc(focA, lambda f: (-4.4, -0.5, Z_G - 0.6), 1, F_B)
 
 # ---- setup B: macro on the gauge ----
 GW = Matrix.Translation(GAUGE_C) @ Euler((math.radians(90), 0, 0)).to_matrix().to_4x4()   # gauge local -> world
@@ -821,7 +834,7 @@ def camC_pose(f):
     """Push-in + crane up: from low under the basket (droplets hanging off the perforated
     underside) to above the cup rim (stream into the crema)."""
     u = C.ease_in_out_sine(C.remap(f, F_C, FRAMES))
-    az = math.radians(C.lerp(-36.0, -44.0, u))
+    az = math.radians(C.lerp(-14.0, -24.0, u))
     tgt = Vector((0.0, 0.0, C.lerp(9.7, 6.4, u)))
     cz = C.lerp(4.6, 10.0, u)
     dist_h = C.lerp(29.0, 26.0, u)
@@ -879,7 +892,7 @@ for L in (keyB, stripB, glintB):
     bake_energy(L, on_B)
 # --- C ---
 SC = Vector((0, 0, 7.5))
-AZ_BACK = math.radians(140.0)          # opposite the camera (camera az -36 .. -44)
+AZ_BACK = math.radians(162.0)          # opposite the camera (camera az -14 .. -24), clear of the panel
 BDIR = Vector((math.cos(AZ_BACK), math.sin(AZ_BACK), 0.0))
 
 
@@ -901,21 +914,30 @@ def emissive_card(name, center, size, strength, kelvin_k=4300, facing=None):
     return o
 
 
-backCard = emissive_card('BackCardC', SC + BDIR * 22 + Vector((0, 0, -0.5)), (9.0, 15.0), 6.0, 4300,
+backCard = emissive_card('BackCardC', SC + BDIR * 16 + Vector((0, 0, -0.5)), (8.0, 15.0), 2.2, 5000,
                          facing=SC + Vector((0, 0, -0.5)))
 C.bake(backCard, 'hide_render', lambda f: f < F_C)
 # the card must not show up as bright blocks refracted through the double-wall glass
 no_glass = bpy.data.collections.new('S05NoCupGlass')
 no_glass.objects.link(cup['glass'])
-no_glass.collection_objects[0].light_linking.link_state = 'EXCLUDE'
+no_glass.objects.link(panel)
+no_glass.objects.link(liq['body'])
+no_glass.objects.link(liq['crema'])
+for co in no_glass.collection_objects:
+    co.light_linking.link_state = 'EXCLUDE'
 backCard.light_linking.receiver_collection = no_glass
-keyC = C.area_light('KeyC', SC + C.orbit((0, 0, 0), 34, -150, 24), SC, (20, 14), 0.45, 6000)
-rimCR = C.area_light('RimCR', SC + C.orbit((0, 0, 0), 28, 35, 12), SC, (1.2, 22), 2.6, 7000, spread_deg=40)
-rimCL = C.area_light('RimCL', SC + C.orbit((0, 0, 0), 28, 165, 12), SC, (1.2, 22), 2.0, 7000, spread_deg=40)
-spec = C.area_light('DropSpecC', Vector((0, 0, BASKET_BOTTOM)) + C.orbit((0, 0, 0), 20, -70, -25),
+keyC = C.area_light('KeyC', SC + C.orbit((0, 0, 0), 34, -95, 26), SC, (20, 14), 0.45, 6000)
+rimCR = C.area_light('RimCR', SC + C.orbit((0, 0, 0), 26, 115, 12), SC, (1.2, 22), 2.6, 7000, spread_deg=40)
+rimCL = C.area_light('RimCL', SC + C.orbit((0, 0, 0), 28, -140, 12), SC, (1.2, 22), 2.0, 7000, spread_deg=40)
+spec = C.area_light('DropSpecC', Vector((0, 0, BASKET_BOTTOM)) + C.orbit((0, 0, 0), 20, -45, -25),
                     Vector((0, 0, BASKET_BOTTOM)), (6, 3), 0.8, 6500)
 for L in (keyC, rimCR, rimCL, spec):
     bake_energy(L, on_C)
+    L.visible_transmission = False     # no hard light shapes refracted through the double-wall glass
+spec_rx = bpy.data.collections.new('S05DropSpecRx')     # droplet glints only (it mirrored in the cup)
+spec_rx.objects.link(meta)
+spec_rx.objects.link(pf['basket'])
+spec.light_linking.receiver_collection = spec_rx
 
 # the black panel behind should stay near-black: keep the big sources off it
 no_panel = bpy.data.collections.new('S05NoPanel')
