@@ -668,7 +668,7 @@ for i in range(N_DROP):
     x, y = holes[i]
     r = math.hypot(x, y)
     birth = F_BEAD0 + rng.uniform(0, 20) + 4.0 * (r / 2.15)        # centre beads slightly first
-    rmax = rng.uniform(0.035, 0.07)
+    rmax = rng.uniform(0.06, 0.11)
     grow = rng.uniform(12, 22)
     slide0 = F_MERGE0 + 14.0 * (r / 2.15) ** 0.7 + rng.uniform(0, 8)
     slide_len = 10.0 + 14.0 * r / 2.15
@@ -753,12 +753,12 @@ def meta_state(f):
     # single drops shed before the stream
     for fd in F_DRIPS:
         t = (f - fd) / C.FPS
-        if t < -0.25 or f >= fd + 8:
+        if t < -0.45 or f >= fd + 8:
             els.append((FAR, 0.001, (1, 1, 1)))
             continue
         if t < 0:      # drop swelling at the tip of the cone
-            g = 1 + t / 0.25
-            els.append((Vector((0, 0, z_tip + 0.05)), 0.10 * g / META_K, (1, 1, 1.0 + 0.5 * g)))
+            g = C.smoothstep(1 + t / 0.45)          # the cone tip visibly swells, then lets go
+            els.append((Vector((0, 0, z_tip + 0.02 - 0.10 * g)), 0.13 * g / META_K, (1, 1, 1.0 + 0.6 * g)))
             continue
         dz = 0.5 * G_EFF * t * t
         z = z_tip - 0.05 - dz
@@ -785,6 +785,36 @@ def _meta_handler(scn, *_):
 
 
 bpy.app.handlers.frame_change_pre.append(_meta_handler)
+
+CREMA_NAME = liq['crema'].name
+
+
+def _ripple_handler(scn, *_):
+    """Runs after A.animate_cup_fill (registered earlier) has rebuilt the crema for this frame:
+    adds a small dimple + travelling ripple rings where the stream enters.  Pure function of
+    the frame (the fill handler resets every vertex first)."""
+    f = scn.frame_current
+    if f < F_STREAM + 6:
+        return
+    ob = bpy.data.objects.get(CREMA_NAME)
+    if ob is None or ob.hide_render:
+        return
+    t = (f - F_STREAM - 6) / C.FPS
+    on = C.smoothstep(min(1.0, t / 0.3))
+    n = len(ob.data.vertices)
+    co = np.empty(n * 3, dtype=np.float64)
+    ob.data.vertices.foreach_get('co', co)
+    co = co.reshape(-1, 3)
+    r = np.hypot(co[:, 0], co[:, 1])
+    top = co[:, 2] > co[:, 2].max() - 0.12                # crema top surface only
+    dz = (-0.05 * np.exp(-(r / 0.16) ** 2)                # dimple under the stream
+          + 0.012 * np.sin(2 * np.pi * (r / 0.34 - 2.2 * t)) * np.exp(-r / 0.55) * np.clip(r / 0.15, 0, 1))
+    co[top, 2] += on * dz[top]
+    ob.data.vertices.foreach_set('co', co.ravel())
+    ob.data.update()
+
+
+bpy.app.handlers.frame_change_pre.append(_ripple_handler)
 apply_meta(scene.frame_current)
 C.hide_between(meta, lambda f: f >= F_BEAD0 - 1)
 
@@ -967,6 +997,42 @@ cremaC = C.area_light('CremaC', Vector((0, 0, 4.5)) + C.orbit((0, 0, 0), 16, -60
 crema_rx = bpy.data.collections.new('S05CremaRx')       # rakes the crema surface only
 crema_rx.objects.link(liq['crema'])
 cremaC.light_linking.receiver_collection = crema_rx
+# beading beat: cool grazing source the basket underside mirrors (dark but legible steel + hole field)
+UNDER = Vector((0, 0, BASKET_BOTTOM))
+_cam150 = camC_pose(150)[0]
+_v = UNDER - _cam150
+_refl = Vector((_v.x, _v.y, -_v.z)).normalized()
+underMirror = C.area_light('UnderMirrorC', UNDER + _refl * 20, UNDER, (12, 5), 0.30, 7200)
+under_rx = bpy.data.collections.new('S05UnderRx')
+under_rx.objects.link(pf['basket'])
+underMirror.light_linking.receiver_collection = under_rx
+# warm source behind the beads (seen through them): they glow amber, brightest thing in frame
+beadBack = C.area_light('BeadBackC', UNDER + Vector((math.cos(AZ_BACK), math.sin(AZ_BACK), 0)) * 12
+                        + Vector((0, 0, -1.6)), UNDER + Vector((0, 0, -0.2)), (7, 2.5), 6.0, 3600)
+bead_rx = bpy.data.collections.new('S05BeadRx')
+bead_rx.objects.link(meta)
+beadBack.light_linking.receiver_collection = bead_rx
+# tall glass edge strips behind the cup: the double-wall silhouette reads
+CUPC = Vector((0, 0, 3.4))
+cupStripL = C.area_light('CupStripL', CUPC + C.orbit((0, 0, 0), 7.0, 98, 6), CUPC, (1.0, 10), 6.0, 7000,
+                         spread_deg=35)
+cupStripR = C.area_light('CupStripR', CUPC + C.orbit((0, 0, 0), 17, -150, 8), CUPC, (1.8, 14), 5.0, 7000,
+                         spread_deg=35)
+cup_rx = bpy.data.collections.new('S05CupGlassRx')
+cup_rx.objects.link(cup['glass'])
+cupStripL.light_linking.receiver_collection = cup_rx
+cupStripR.light_linking.receiver_collection = cup_rx
+# liquid / crema side light: the rising fill reads through the glass
+liqSide = C.area_light('LiquidSideC', CUPC + C.orbit((0, 0, 0), 14, -75, 22), CUPC, (5, 8), 3.0, 5200)
+liq_rx = bpy.data.collections.new('S05LiquidRx')
+liq_rx.objects.link(liq['body'])
+liq_rx.objects.link(liq['crema'])
+liqSide.light_linking.receiver_collection = liq_rx
+for L in (underMirror, cupStripL, cupStripR, liqSide):
+    bake_energy(L, on_C)
+# the bead backlight belongs to the beading beat; it fades as the stream forms (keeps the stream amber)
+bake_energy(beadBack, lambda f: on_C(f) * (1.0 - C.smoothstep(C.remap(f, F_STREAM - 6, F_STREAM + 12))))
+cupStripL.visible_transmission = cupStripR.visible_transmission = False
 for L in (keyC, rimCR, rimCL, spec, cremaC):
     bake_energy(L, on_C)
     L.visible_transmission = False     # no hard light shapes refracted through the double-wall glass
