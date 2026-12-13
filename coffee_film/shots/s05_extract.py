@@ -46,6 +46,28 @@ SHOT, FRAMES = 's05_extract', 264
 args = C.parse_args()
 C.reset_scene()
 scene = C.setup_scene(FRAMES, args.quality, args.samples, args.res)
+# path budget: 6 transmission events cover camera -> double-wall glass (4) -> liquid; the
+# 8 default added cost without visible change here
+scene.cycles.transmission_bounces = 6
+scene.cycles.max_bounces = 8
+SPP_FINAL = {'A': 14, 'B': 12, 'C': 13}
+
+
+def key_final_samples():
+    """Render budget: at final quality the per-setup sample count is keyed (constant
+    interpolation) so any frame rendered alone gets its own count.  OIDN cleans these to the
+    same look as 32 spp here (32 spp cost ~33 / 57 / 40 s per 1080p frame for A / B / C)."""
+    if args.quality != 'final' or args.samples is not None:
+        return
+    for f, k in ((1, 'A'), (F_B, 'B'), (F_C, 'C')):
+        scene.cycles.samples = SPP_FINAL[k]
+        scene.keyframe_insert('cycles.samples', frame=f)
+    for fc in C.fcurves_of(scene):
+        if fc.data_path == 'cycles.samples':
+            for kp in fc.keyframe_points:
+                kp.interpolation = 'CONSTANT'
+
+
 
 # =============================================================================
 # TIMING
@@ -626,7 +648,7 @@ A.animate_cup_fill(liq, cup_level, cup_crema)
 META_K = 0.575     # visible radius / element radius for BALL (stiffness 2, threshold 0.6)
 mb = bpy.data.metaballs.new('EspressoMeta')
 mb.resolution = 0.05
-mb.render_resolution = 0.012
+mb.render_resolution = 0.015
 mb.threshold = 0.6
 mb.update_method = 'UPDATE_ALWAYS' if hasattr(mb, 'update_method') else None
 meta = C.link(bpy.data.objects.new('EspressoMeta', mb))
@@ -976,4 +998,5 @@ for fd in F_DRIPS:
 EVENTS.append({"t": F_STREAM + 5, "kind": "pour_liquid", "end": FRAMES, "desc": "mouse-tail stream into the cup",
                "intensity": 0.5})
 
+key_final_samples()
 C.finalize(SHOT, args, events=EVENTS)
