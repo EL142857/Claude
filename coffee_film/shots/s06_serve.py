@@ -134,7 +134,7 @@ def mat_slate(name='S06Slate'):
     tc = nb.n('ShaderNodeTexCoord')
     mp = nb.n('ShaderNodeMapping', Scale=(0.35, 1.0, 1.0))
     nb.link(tc, 'Object', mp, 'Vector')
-    streak = nb.n('ShaderNodeTexNoise', Scale=0.9, Detail=5.0, Roughness=0.55, Distortion=0.6)
+    streak = nb.n('ShaderNodeTexNoise', Scale=3.0, Detail=5.0, Roughness=0.55, Distortion=0.6)
     nb.link(mp, 'Vector', streak, 'Vector')
     grain = nb.n('ShaderNodeTexNoise', Scale=95.0, Detail=3.0, Roughness=0.5)
     nb.link(tc, 'Object', grain, 'Vector')
@@ -148,7 +148,7 @@ def mat_slate(name='S06Slate'):
     r = nb.maprange(nb.out(streak, 'Factor'), 0.35, 0.65, 0.44, 0.54, interp='LINEAR')
     nb.t.links.new(r, C.sock(bsdf, 'Roughness'))
     C.sock(bsdf, 'Specular IOR Level').default_value = 0.45
-    h = nb.math('ADD', nb.math('MULTIPLY', nb.out(grain, 'Factor'), 0.8), nb.math('MULTIPLY', nb.out(streak, 'Factor'), 0.2))
+    h = nb.math('ADD', nb.math('MULTIPLY', nb.out(grain, 'Factor'), 0.8), nb.math('MULTIPLY', nb.out(streak, 'Factor'), 0.05))
     nb.t.links.new(C._bump(nb, h, 0.05, 0.01), C.sock(bsdf, 'Normal'))
     C._finish(nb, bsdf)
     return m
@@ -180,33 +180,33 @@ def mat_crema_s06(name='S06Crema'):
     nb.t.links.new(sw, n1.inputs['Vector'])
     n3 = nb.n('ShaderNodeTexNoise', Scale=5.5, Detail=8.0, Roughness=0.7, Distortion=0.2)
     nb.t.links.new(sw, n3.inputs['Vector'])
-    # tiger mottling: polar coords, mildly stretched along the tangent
-    sw_sep = nb.n('ShaderNodeSeparateXYZ')
-    nb.t.links.new(sw, sw_sep.inputs[0])
-    ang = nb.math('ARCTAN2', nb.out(sw_sep, 'Y'), nb.out(sw_sep, 'X'))
-    pol = nb.n('ShaderNodeCombineXYZ')
-    nb.t.links.new(nb.math('MULTIPLY', r, 5.0), pol.inputs[0])
-    nb.t.links.new(nb.math('MULTIPLY', nb.math('MULTIPLY', ang, r), 3.4), pol.inputs[1])
-    nb.t.links.new(nb.math('MULTIPLY', nb.out(n1, 'Factor'), 2.0), pol.inputs[2])
-    n2 = nb.n('ShaderNodeTexNoise', Scale=1.15, Detail=1.5, Roughness=0.5, Distortion=0.0)
-    nb.t.links.new(pol.outputs[0], n2.inputs['Vector'])
+    # tiger mottling: isotropic dark blotches (cartesian, so no vortex at the centre), the
+    # coordinates warped by the colour field so the specks cluster and drift like real crema
+    warp = nb.n('ShaderNodeVectorMath', operation='ADD')
+    nb.t.links.new(sw, warp.inputs[0])
+    wv = nb.n('ShaderNodeCombineXYZ')
+    nb.t.links.new(nb.math('MULTIPLY', nb.out(n1, 'Factor'), 0.6), wv.inputs[0])
+    nb.t.links.new(nb.math('MULTIPLY', nb.out(n3, 'Factor'), 0.25), wv.inputs[1])
+    nb.t.links.new(wv.outputs[0], warp.inputs[1])
+    n2 = nb.n('ShaderNodeTexNoise', Scale=4.2, Detail=2.5, Roughness=0.55, Distortion=0.3)
+    nb.t.links.new(warp.outputs[0], n2.inputs['Vector'])
     clus = nb.n('ShaderNodeTexNoise', Scale=1.1, Detail=2.0, Roughness=0.5)
     nb.t.links.new(sw, clus.inputs['Vector'])
-    fleck = nb.math('MULTIPLY', nb.maprange(nb.out(n2, 'Factor'), 0.58, 0.74, 0.0, 1.0),
+    fleck = nb.math('MULTIPLY', nb.maprange(nb.out(n2, 'Factor'), 0.53, 0.70, 0.0, 1.0),
                     nb.maprange(nb.out(clus, 'Factor'), 0.40, 0.62, 0.15, 1.0))
-    col = nb.ramp(nb.out(n1, 'Factor'), [(0.30, (0.33, 0.145, 0.045)), (0.52, (0.50, 0.26, 0.090)),
+    col = nb.ramp(nb.out(n1, 'Factor'), [(0.25, (0.24, 0.09, 0.025)), (0.52, (0.50, 0.26, 0.090)),
                                         (0.72, (0.62, 0.37, 0.150))])
     col = nb.mix_rgb(nb.maprange(nb.out(n3, 'Factor'), 0.3, 0.7, 0.0, 0.30), col, (0.68, 0.44, 0.20))
     # lighter golden heart, slightly off-centre
     hx = nb.math('SUBTRACT', x, 0.30)
     hy = nb.math('SUBTRACT', y, -0.20)
     hr = nb.math('SQRT', nb.math('ADD', nb.math('MULTIPLY', hx, hx), nb.math('MULTIPLY', hy, hy)))
-    heart = nb.maprange(hr, 1.7, 0.1, 0.0, 0.40)
+    heart = nb.maprange(hr, 1.7, 0.1, 0.0, 0.20)
     col = nb.mix_rgb(heart, col, (0.70, 0.46, 0.21))
     # red-brown ring where the crema thins at the glass
     rim = nb.maprange(r, 1.85, 2.56, 0.0, 0.85)
     col = nb.mix_rgb(rim, col, (0.20, 0.080, 0.025))
-    col = nb.mix_rgb(nb.math('MULTIPLY', fleck, 0.62), col, (0.21, 0.085, 0.022))
+    col = nb.mix_rgb(nb.math('MULTIPLY', fleck, 0.85), col, (0.20, 0.078, 0.020))
     bsdf = nb.n('ShaderNodeBsdfPrincipled', Roughness=0.42)
     nb.t.links.new(col, C.sock(bsdf, 'Base Color'))
     C.sock(bsdf, 'Coat Weight').default_value = 0.35
@@ -220,7 +220,7 @@ def mat_crema_s06(name='S06Crema'):
     big = nb.math('MULTIPLY', nb.maprange(nb.out(vb2, 'Distance'), 0.0, 0.10, -1.0, 0.0), near_wall)
     hgt = nb.math('ADD', nb.math('MULTIPLY', nb.out(vb, 'Distance'), 0.5), nb.math('MULTIPLY', big, 0.6))
     hgt = nb.math('ADD', hgt, nb.math('MULTIPLY', nb.out(n3, 'Factor'), 0.3))
-    nb.t.links.new(C._bump(nb, hgt, 0.25, 0.006), C.sock(bsdf, 'Normal'))
+    nb.t.links.new(C._bump(nb, hgt, 0.25, 0.012), C.sock(bsdf, 'Normal'))
     C._finish(nb, bsdf)
     return m
 
@@ -257,9 +257,7 @@ M_SCREW = C.mat_metal('S06Screw', (0.06, 0.062, 0.066), 0.28, 'turned', scale=4.
 # =============================================================================
 # SET: slate slab on a dark counter
 # =============================================================================
-SLAB_T = 3.0
-counter = C.box('SlateCounter', (300.0, 260.0, SLAB_T), M_SLATE, bevel=0.2, segments=3,
-                loc=(0.0, 70.0, -SLAB_T / 2))
+SLAB_T = 3.0     # slate counter top at z = 0 (built after the background is placed, see below)
 
 # =============================================================================
 # CUP + ESPRESSO (shared props)
@@ -272,6 +270,11 @@ liq['body'].data.materials.clear()
 liq['body'].data.materials.append(mat_espresso_body(SURF_Z_BODY := A.CUP_INNER_FLOOR + LEVEL * (A.CUP_FILL_TOP - A.CUP_INNER_FLOOR) - CREMA))
 liq['crema'].data.materials.clear()
 liq['crema'].data.materials.append(mat_crema_s06())
+# Double-wall optics (assets note): seen from above the rim, total internal reflection across the
+# air gap shows a mirrored second crema band on the far wall / thick rim.  That copy is a
+# reflection; the real crema seen through the glass is transmission.  Hiding the crema from
+# glossy rays removes the ghost band and keeps the true view.
+liq['crema'].visible_glossy = False
 SURF_Z = liq['surface_z']
 print(f'[s06] liquid surface z={SURF_Z:.3f}  volume {cup["volume_ml"](LEVEL):.1f} ml')
 # the crema drifts very slowly (a few degrees over the shot): the surface is alive, not frozen
@@ -349,10 +352,10 @@ def lean_on_cup(obj, az_deg, pitch, roll, yaw_off=0.0):
     return P0 + d * hi + np.array([0, 0, dz])
 
 
-HERO_AZ = -58.0
+HERO_AZ = -70.0
 hero = C.make_bean('HeroBean', seed=7, detail='hero', roast=ROAST)
 C.set_roast(hero, ROAST)
-hero_pts = lean_on_cup(hero, HERO_AZ, pitch=32.0, roll=-80.0, yaw_off=10.0)
+hero_pts = lean_on_cup(hero, HERO_AZ, pitch=30.0, roll=80.0, yaw_off=25.0)
 HERO_C = Vector(hero_pts.mean(0))
 print(f'[s06] hero bean at {tuple(round(c, 3) for c in hero.location)}  centre {HERO_C}')
 
@@ -376,19 +379,22 @@ for i, (x, y, yaw, roll, seed) in enumerate(BEAN_SPOTS):
 # =============================================================================
 LENS = 50.0
 CREMA_C = Vector((0.0, 0.0, SURF_Z))
-T_HERO = Vector((0.6, 0.0, 5.6))            # aim point of the hero composition (above the rim: title space)
+T_HERO = Vector((0.5, 0.0, 5.3))            # aim point of the hero composition (above the rim: title space)
 
 
 def cam_pose(f):
     u = C.ease_in_out_sine(C.remap(f, 1, F_CRANE1))
     k = C.smootherstep(C.remap(f, 1, F_CRANE1))
     az = C.lerp(-150.0, -106.0, u)
-    el = C.lerp(82.0, 8.0, C.smoothstep(C.remap(f, 1, F_CRANE1)))
-    dist = math.exp(C.lerp(math.log(19.0), math.log(42.0), k))
+    # the descent is already under way at f1 (eased from a virtual start at f-14)
+    e0 = C.ease_in_out_sine(C.remap(1, -14, F_CRANE1))
+    g = (C.ease_in_out_sine(C.remap(f, -14, F_CRANE1)) - e0) / (1.0 - e0)
+    el = C.lerp(82.0, 10.0, g)
+    dist = math.exp(C.lerp(math.log(19.0), math.log(38.0), k))
     tgt = Vector(C.lerp(CREMA_C, T_HERO, C.smoothstep(C.remap(f, 10, F_CRANE1))))
     # f110-192: very slow push-in, still easing
     p = C.ease_in_out_sine(C.remap(f, F_CRANE1 - 20, FRAMES + 30))
-    dist *= 1.0 - 0.09 * p
+    dist *= 1.0 - 0.13 * p
     el -= 0.6 * p
     cam = tgt + Vector((math.cos(math.radians(az)) * math.cos(math.radians(el)),
                         math.sin(math.radians(az)) * math.cos(math.radians(el)), math.sin(math.radians(el)))) * dist
@@ -419,7 +425,7 @@ cam.name = 'CamServe'
 C.bake_loc(cam, lambda f: cam_pose(f)[0])
 C.bake_loc(tgt, lambda f: cam_pose(f)[1])
 C.bake_loc(foc, focus_loc)
-C.bake(cam.data.dof, 'aperture_fstop', lambda f: C.lerp(7.0, 8.0, C.smoothstep(C.remap(f, 40, 110))) / 100.0)
+C.bake(cam.data.dof, 'aperture_fstop', lambda f: C.lerp(7.0, 9.0, C.smoothstep(C.remap(f, 40, 110))) / 100.0)
 mk = scene.timeline_markers.new('A_serve', frame=1)
 mk.camera = cam
 scene.camera = cam
@@ -429,13 +435,21 @@ scene.camera = cam
 # Placed by projection so that in the hero frame it sits in the upper-left corner,
 # outside the centred end-title block.
 # =============================================================================
-_c, _d = view_ray(FRAMES, 0.14, 0.17)
-_t = 200.0
+_c, _d = view_ray(FRAMES, 0.19, 0.19)
+_t = 175.0
 GH = _c + _d * _t - Vector((0, 0, 6.0))      # group head axis point (bottom of the bayonet ring)
 print(f'[s06] group head at {tuple(round(v, 1) for v in GH)}  ({_t:.0f} cm from the camera)')
 TRAY_TOP = GH.z - 10.0                 # drip tray grate top (cup clearance under the group head)
+# Two-level bar: the slate serving counter (top z = 0) ends in a chamfered edge in front of the
+# machine, which stands on a lower back bar (blurred, so only the silhouette reads).
+BAR_Z = min(0.0, TRAY_TOP - 2.2)
+SLAB_BACK = GH.y - 16.0 if BAR_Z < -0.5 else GH.y + 60.0
+counter = C.box('SlateCounter', (300.0, SLAB_BACK + 60.0, SLAB_T), M_SLATE, bevel=0.2, segments=3,
+                loc=(0.0, (SLAB_BACK - 60.0) / 2, -SLAB_T / 2))
+backbar = C.box('BackBar', (300.0, 120.0, 4.0), M_BLACK, bevel=0.3, loc=(0.0, SLAB_BACK + 60.5, BAR_Z - 2.0))
+print(f'[s06] tray top {TRAY_TOP:.1f}, back bar z {BAR_Z:.1f}, slate ends at y={SLAB_BACK:.1f}')
 machine = C.box('MachineBody', (80.0, 40.0, 70.0), M_BLACK, bevel=0.8,
-                loc=(GH.x + 8.0, GH.y + 30.0, 35.0))
+                loc=(GH.x + 8.0, GH.y + 30.0, BAR_Z + 35.0))
 front_y = GH.y + 10.0
 panel = C.box('MachinePanel', (60.0, 0.6, 30.0), M_PANEL, bevel=0.2,
               loc=(GH.x + 6.0, front_y - 0.3, GH.z + 18.0))
@@ -501,14 +515,14 @@ stripL.light_linking.receiver_collection = NO_SLATE
 stripR.light_linking.receiver_collection = NO_SLATE
 # one vertical soft strip front-left: its reflection runs down the near glass wall
 GLASS_ONLY = coll('S06GlassOnly', [cup['glass']])
-gspec = C.area_light('GlassSpec', CC + C.orbit((0, 0, 0), 26, -152, 12), CC, (2.2, 16), 0.9, 6500, spread_deg=50)
+gspec = C.area_light('GlassSpec', CC + C.orbit((0, 0, 0), 26, -172, 8), CC, (1.2, 40), 0.35, 6500, spread_deg=50)
 gspec.light_linking.receiver_collection = GLASS_ONLY
 # the slate: a big soft source far behind and low -> one soft sheen band on the honed
 # surface right behind the cup (the glass and beans read against it); nothing else lit
 glow = C.area_light('SlateGlow', CC + C.orbit((0, 0, 0), 90, BEHIND + 2, 9), CC + Vector((0, 8, -3.3)), (40, 12),
-                    0.32, 6000)
+                    0.17, 6000)
 glow.light_linking.receiver_collection = SLATE_ONLY
-pool = C.area_light('SlatePool', CC + Vector((-6, -4, 60)), CC + Vector((0, 0, -3.3)), (24, 24), 0.30, 5600)
+pool = C.area_light('SlatePool', CC + Vector((-6, -4, 60)), CC + Vector((0, 0, -3.3)), (70, 70), 0.85, 5600)
 pool.light_linking.receiver_collection = SLATE_ONLY
 # low cool kicker from behind-right: rims the beans only
 kick = C.area_light('Kicker', Vector((24, 18, 2.5)), Vector((5, -3, 0.4)), (1.2, 14), 1.6, 7000, spread_deg=35)
@@ -518,14 +532,14 @@ bkey = C.area_light('BeanKey', HERO_C + C.orbit((0, 0, 0), 30, -150, 35), HERO_C
 bkey.light_linking.receiver_collection = BEANS_ONLY
 # crema glint: a small soft box near the mirror direction of the opening top-down view;
 # linked to the crema only, it puts a soft wet window highlight on the foam
-glint = C.area_light('CremaGlint', CREMA_C + C.orbit((0, 0, 0), 30, 30, 74), CREMA_C, (5.0, 3.0), 0.16, 6000)
+glint = C.area_light('CremaGlint', CREMA_C + C.orbit((0, 0, 0), 30, 30, 74), CREMA_C, (5.0, 3.0), 0.08, 6000)
 glint.light_linking.receiver_collection = CREMA_ONLY
 # weak front fill
 fill = C.area_light('Fill', CC + C.orbit((0, 0, 0), 50, -70, 18), CC, (20, 20), 0.05, 5000)
 fill.light_linking.receiver_collection = NO_SLATE
 # background group head: its own soft lights (linked) -> a few chrome highlights in the bokeh
-ghk = C.area_light('GH_Key', GH + Vector((-30, -25, 30)), GH + Vector((0, 0, 6)), (20, 14), 0.8, 6000)
-ghr = C.area_light('GH_Rim', GH + Vector((22, -10, 12)), GH + Vector((0, 0, 6)), (2, 24), 2.5, 7000, spread_deg=40)
+ghk = C.area_light('GH_Key', GH + Vector((-30, -25, 30)), GH + Vector((0, 0, 6)), (20, 14), 0.3, 6000)
+ghr = C.area_light('GH_Rim', GH + Vector((22, -10, 12)), GH + Vector((0, 0, 6)), (2, 24), 0.7, 7000, spread_deg=40)
 GH_CHROME = coll('S06GroupChrome', [gh, neck, cap, lever_piv, lever, knob])
 ghk.light_linking.receiver_collection = GH_CHROME
 ghr.light_linking.receiver_collection = GH_CHROME
