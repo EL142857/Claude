@@ -695,6 +695,46 @@ for i in range(N_BEANS):
         qprev = q
         T_POS[k, i] = p
         T_ROT[k, i] = (q.w, q.x, q.y, q.z)
+
+
+def _qmat(q):
+    """(..., 4) quaternions (w, x, y, z) -> (..., 3, 3) rotation matrices."""
+    w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
+    return np.stack([np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], -1),
+                     np.stack([2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], -1),
+                     np.stack([2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], -1)], -2)
+
+
+def _contact_correct():
+    """Bullet lets resting hulls sink up to ~0.2-0.4 into the kinematic walls (collision margin).
+    Push every bean (using its real roasted-shape vertices) back inside the shell / end discs,
+    so no bean pokes through the perforated sheet, the back disc or the door spigot.  The
+    correction is a continuous function of the pose -> no pops."""
+    worst = [0.0, 0.0]
+    for k, t in enumerate(TEMPLATES):
+        idx = np.where(SIM_VAR == k)[0]
+        if not len(idx):
+            continue
+        kb = t.data.shape_keys.key_blocks['Roasted']
+        co = np.empty(len(kb.data) * 3, np.float32)
+        kb.data.foreach_get('co', co)
+        V = co.reshape(-1, 3)[::5]          # ~500 surface points per bean: extremes good to ~0.04
+        P = np.einsum('tbij,vj->tbvi', _qmat(T_ROT[:, idx]), V)
+        x = T_POS[:, idx, 0]
+        lo, hi = P[..., 0].min(-1) + x, P[..., 0].max(-1) + x
+        worst[0] = max(worst[0], float((X0 - lo).max()), float((hi - X1).max()))
+        T_POS[:, idx, 0] += np.maximum(0.0, X0 + 0.06 - lo) - np.maximum(0.0, hi - (X1 - 0.06))
+        for _ in range(2):
+            c = T_POS[:, idx, 1:]
+            r = np.linalg.norm(P[..., 1:] + c[:, :, None, :], axis=-1).max(-1)
+            worst[1] = max(worst[1], float((r - R_IN).max()))
+            ex = np.maximum(0.0, r - (R_IN - 0.06))
+            T_POS[:, idx, 1:] = c - c / np.linalg.norm(c, axis=-1)[..., None] * ex[..., None]
+    print(f'[s02] contact correction: max axial overlap {worst[0]:.3f}, max radial overlap {worst[1]:.3f} '
+          f'(before) -> clamped inside')
+
+
+_contact_correct()
 T_FRAME = np.repeat(np.array(TRACK_FRAMES, np.float32), N_BEANS)
 T_ROAST = np.clip(np.array([[roast_at(f)] for f in TRACK_FRAMES], np.float32) + _bean_off[None, :], 0.0, 1.0)
 
