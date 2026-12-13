@@ -119,6 +119,7 @@ def place(overlay_region, x0, y0):
 WHITE = (236, 238, 240)
 GREY = (150, 154, 160)
 AMBER = (214, 140, 62)
+SPEC = (185, 188, 194)  # spec line: lighter than GREY so it holds over bright metal
 
 
 # ---- chapter label ---------------------------------------------------------------
@@ -136,7 +137,7 @@ def draw_label(shot, f):
     c = Canvas(x0, y0, w, h)
     X = 96
     base = 988  # baseline of the name line
-    scrim = label_scrim(w, h, X - x0 + 260, base - y0 - 30, 0.55 * ease_out(ramp(lf, 0, 16)) * vis)
+    scrim = label_scrim(w, h, X - x0 + 170, base - y0 - 50, 0.62 * ease_out(ramp(lf, 0, 16)) * vis)
     # registration tick + hairline
     hl = ease_out(ramp(lf, 0, 16))
     c.line(X, base - 66, X + 330 * hl, base - 66, with_alpha(GREY, 0.75 * vis), 1.0)
@@ -161,14 +162,14 @@ def draw_label(shot, f):
     if k > 0:
         s = shot['spec'][:k]
         cursor = '_' if k < n and (lf // 3) % 2 == 0 else ''
-        c.text(X, base + 26, s + cursor, 'mono', 19, with_alpha(GREY, vis), tracking=0.08)
+        c.text(X, base + 26, s + cursor, 'mono', 19, with_alpha(SPEC, vis), tracking=0.08)
     return place(Image.alpha_composite(scrim, c.down()), x0, y0)
 
 
 def label_scrim(w, h, cx, cy, strength):
     """Soft elliptical dark scrim behind the chapter label, so it holds over bright metal."""
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    d = ((xx - cx) / 520.0) ** 2 + ((yy - cy) / 165.0) ** 2
+    d = ((xx - cx) / 380.0) ** 2 + ((yy - cy) / 190.0) ** 2
     a = np.clip(1.0 - d, 0, 1) ** 1.6 * strength
     rgba = np.zeros((h, w, 4), np.uint8)
     rgba[..., 3] = np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8)
@@ -180,7 +181,7 @@ def draw_intro(f):
     n = TL['intro_frames']
     img = Image.new('RGB', (W, H), (0, 0, 0))
     c = Canvas(0, 0, W, H)
-    fade_out = 1 - ease_in_out(ramp(f, n - 14, n - 1))
+    fade_out = 1 - ease_in_out(ramp(f, n - 9, n - 1))
     cx, cy = W / 2, H / 2
     hl = ease_out(ramp(f, 0, 22))
     c.line(cx - 300 * hl, cy, cx + 300 * hl, cy, with_alpha(GREY, 0.8 * fade_out), 1.0)
@@ -194,7 +195,7 @@ def draw_intro(f):
     a = ease_out(ramp(f, 18, 40)) * fade_out
     c.text(cx, cy + 58 - dy * 0.5, TL['title_zh'], 'zh_light', 30, with_alpha(WHITE, 0.92 * a), tracking=0.32,
            anchor='ms')
-    a = ease_out(ramp(f, 26, 46)) * fade_out
+    a = ease_out(ramp(f, 18, 36)) * fade_out
     c.text(cx, H - 96, 'A STUDY IN PRECISION  ·  Nº 01', 'mono', 18, with_alpha(GREY, 0.95 * a), tracking=0.16,
            anchor='ms')
     # registration corners
@@ -234,15 +235,15 @@ def draw_outro(f, last_frame=None):
     n = TL['outro_frames']
     img = Image.new('RGB', (W, H), (0, 0, 0))
     if last_frame is not None:
-        k = 1 - ease_in_out(ramp(f, 0, 24))
+        k = 1 - ease_in_out(ramp(f, 0, 16))
         if k > 0:
             img = Image.blend(img, last_frame.convert('RGB'), k)
     c = Canvas(0, 0, W, H)
-    a = ease_out(ramp(f, 10, 22)) * (1 - ease_in_out(ramp(f, n - 9, n - 1)))
+    a = ease_out(ramp(f, 17, 28)) * (1 - ease_in_out(ramp(f, n - 10, n - 1)))
     cx, cy = W / 2, H / 2
-    c.text(cx, cy - 4, 'MODELLED, ANIMATED & RENDERED IN BLENDER · CYCLES', 'mono', 22,
+    c.text(cx, cy - 4, 'MODELLED & RENDERED IN BLENDER', 'mono', 22,
            with_alpha(WHITE, 0.92 * a), tracking=0.12, anchor='ms')
-    c.text(cx, cy + 36, 'SCORE & SOUND SYNTHESISED PROCEDURALLY', 'mono', 22,
+    c.text(cx, cy + 36, 'MUSIC & SOUND SYNTHESISED IN CODE', 'mono', 22,
            with_alpha(GREY, a), tracking=0.12, anchor='ms')
     c.line(cx - 40, cy - 46, cx + 40, cy - 46, with_alpha(AMBER, a), 1.5)
     ov = c.down()

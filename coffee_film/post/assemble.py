@@ -29,6 +29,8 @@ TL = T.TL
 W, H = T.W, T.H
 
 
+BT709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv']
+
 def frame_index(folder):
     files = {}
     for p in glob.glob(os.path.join(folder, '*.png')):
@@ -118,7 +120,8 @@ def main():
            '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(fps), '-i', '-']
     if a.audio and os.path.exists(a.audio):
         cmd += ['-i', a.audio, '-map', '0:v', '-map', '1:a', '-c:a', 'flac', '-shortest']
-    cmd += ['-vf', 'vignette=angle=0.32:mode=forward,format=yuv420p', '-c:v', 'libx264', '-preset', 'medium',
+    cmd += ['-vf', 'vignette=angle=0.32:mode=forward,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+            *BT709, '-c:v', 'libx264', '-preset', 'medium',
             '-crf', '8', '-r', str(fps), a.mezz]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
 
@@ -179,7 +182,8 @@ def encode_master(a, fps):
     vf.append('format=yuv420p')
     run(['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error', '-i', a.mezz,
          '-vf', ','.join(vf), '-c:v', 'libx264', '-preset', a.preset, '-crf', str(a.crf), '-tune', 'film',
-         '-profile:v', 'high', '-r', str(fps), '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', a.out])
+         '-profile:v', 'high', '-level:v', '4.1', *BT709, '-r', str(fps), '-c:a', 'aac', '-b:a', '320k',
+         '-movflags', '+faststart', a.out])
     print(f'master: {a.out} ({os.path.getsize(a.out) / 1e6:.1f} MB)')
 
 
@@ -188,8 +192,11 @@ def encode_email(a, fps, dur):
     audio_k = 128
     vk = int((a.email_mb * 8e3 / dur) * 0.97 - audio_k)
     log = os.path.join(os.path.dirname(os.path.abspath(a.email_out)), 'email2pass')
-    base = ['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error', '-i', a.mezz, '-vf', 'format=yuv420p',
-            '-c:v', 'libx264', '-preset', 'slow', '-tune', 'film', '-profile:v', 'high', '-b:v', f'{vk}k',
+    base = ['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error', '-i', a.mezz,
+            # light static dither keeps dark gradients from collapsing into blocks at this bitrate
+            '-vf', 'noise=c0s=2:c0f=u,format=yuv420p', '-x264-params', 'aq-mode=3', '-g', '96',
+            '-c:v', 'libx264', '-preset', 'slow', '-tune', 'film', '-profile:v', 'high', '-level:v', '4.1',
+            *BT709, '-b:v', f'{vk}k',
             '-maxrate', f'{int(vk * 2.2)}k', '-bufsize', f'{int(vk * 4)}k', '-r', str(fps), '-passlogfile', log]
     run(base + ['-pass', '1', '-an', '-f', 'null', os.devnull])
     run(base + ['-pass', '2', '-c:a', 'aac', '-b:a', f'{audio_k}k', '-movflags', '+faststart', a.email_out])

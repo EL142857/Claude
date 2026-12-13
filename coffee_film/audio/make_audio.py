@@ -55,10 +55,10 @@ DEFAULT_EVENTS = {  # used only if a shot has not written renders/<shot>/events.
 
 
 # continuous textures whose fade-out should straddle the cut instead of stopping dead on it
-TAIL_OVER_CUT = {'grind': 0.5, 'pour_dry': 0.55}
+TAIL_OVER_CUT = {'grind': 0.5, 'pour_dry': 0.55, 'motor': 0.3}
 # per-shot level automation: (shot frame, dB, ramp s, kinds) -- e.g. pull the grinder back once the
 # picture leaves the burrs for the chute so the section is not one stationary broadband block
-LEVEL_AUTOMATION = {'s03_grind': [(141, -5.0, 0.35, ('grind', 'pour_dry', 'motor'))]}
+LEVEL_AUTOMATION = {'s03_grind': [(141, -6.0, 0.1, ('grind', 'motor')), (141, -2.0, 0.1, ('pour_dry',))]}
 
 
 def automation_gain(e, n):
@@ -85,6 +85,8 @@ def load_events():
         for e in evs:
             t0 = (starts[s['id']] + e['t'] - 1) / FPS
             t1 = (starts[s['id']] + e['end'] - 1) / FPS if e.get('end') else None
+            if t1 and e['kind'] in TAIL_OVER_CUT and e['end'] >= s['frames']:
+                t1 = SHOT_END[s['id']] + TAIL_OVER_CUT[e['kind']]  # runs to the cut: let the fade straddle it
             t1 = min(t1, SHOT_END[s['id']] + TAIL_OVER_CUT.get(e['kind'], 0.25)) if t1 else None
             out.append(dict(e, shot=s['id'], t0=t0, t1=t1))
     return out
@@ -673,8 +675,8 @@ def sfx_chime(intensity=1.0):
 
 def build_sfx(events):
     fx = Bus()
-    gains = dict(click=0.55, clack=0.9, thud=0.8, tick=0.45, whoosh=0.35, servo=0.4, motor=0.17, rumble=0.42,
-                 crackle=0.45, grind=0.22, pour_dry=0.32, pour_liquid=0.35, drip=0.35, pump=0.30, hiss=0.12,
+    gains = dict(click=0.55, clack=0.5, thud=0.8, tick=0.45, whoosh=0.35, servo=0.4, motor=0.145, rumble=0.42,
+                 crackle=0.45, grind=0.28, pour_dry=0.32, pour_liquid=0.35, drip=0.35, pump=0.30, hiss=0.12,
                  impact=0.55, chime=0.16, slide=0.2)
     for e in events:
         k = e['kind']

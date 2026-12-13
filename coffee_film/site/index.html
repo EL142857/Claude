@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>From bean to cup</title>
-<meta name="claude:search" content="A 57-second CG short film that follows a single coffee bean through a series of precision machines — sorting, roasting, grinding, tamping, extraction — until it becomes a cup of espresso. The page plays the film and shows a strip of stills from each of the six stages, with the technical notes on how it was made in Blender.">
+<meta name="claude:search" content="A 58-second CG short film that follows a single coffee bean through a series of precision machines — sorting, roasting, grinding, tamping, extraction — until it becomes a cup of espresso. The page plays the film and shows a strip of stills from each of the six stages, with the technical notes on how it was made in Blender.">
 <link rel="artifact-thumbnail" href="thumb.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=Noto+Sans+SC:wght@300;500&display=swap">
@@ -51,7 +51,7 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--mute);fo
 </section>
 
 <div class="wrap">
-  <div class="meta"><span><b>57 秒</b> · 24 fps</span><span><b>1920 × 1080</b></span><span>Blender · Cycles 渲染</span><span>音乐与音效全部程序合成</span></div>
+  <div class="meta"><span><b>58 秒</b> · 24 fps</span><span><b>1920 × 1080</b></span><span>Blender · Cycles 渲染</span><span>音乐与音效全部程序合成</span></div>
 
   <h2>六个工序</h2>
   <div class="strip" id="strip"></div>
@@ -59,7 +59,7 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--mute);fo
 
   <h2>怎么做出来的</h2>
   <div class="notes">
-    <div><strong>1,368 帧</strong><p>每一帧都由 Cycles 路径追踪渲染，OIDN 降噪；六个镜头分散在多台云端机器上并行渲染。</p></div>
+    <div><strong>1,224 帧</strong><p>六个镜头的每一帧都由 Cycles 路径追踪渲染，OIDN 降噪，分散在多台云端机器上并行完成。</p></div>
     <div><strong>全程序建模</strong><p>选豆器、滚筒烘焙机、锥形磨盘、压粉器、冲煮头和杯子都由 Python 脚本在 Blender 里生成，没有使用外部模型。</p></div>
     <div><strong>声音逐帧对齐</strong><p>每个镜头导出机械事件的时间点（咔嗒、电机、研磨、萃取），音效与配乐据此合成，与画面精确同步。</p></div>
   </div>
