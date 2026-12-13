@@ -12,14 +12,7 @@ set -uo pipefail
 shot="$1"; start="$2"; end="$3"; branch="${4:-}"
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
-if ! command -v blender >/dev/null; then
-  if [ ! -x /opt/blender-5.3.1-linux-x64/blender ]; then
-    echo "installing blender..."
-    curl -fsSL https://download.blender.org/release/Blender5.3/blender-5.3.1-linux-x64.tar.xz | tar -xJ -C /opt || exit 2
-  fi
-  ln -sf /opt/blender-5.3.1-linux-x64/blender /usr/local/bin/blender
-fi
-pip install -q numpy scipy pillow >/dev/null 2>&1 || true
+bash post/install_blender.sh || exit 2
 out="renders/$shot/final"
 mkdir -p "$out/frames" output/chunks
 find "$out/frames" -name '*.png' -size 0 -delete
