@@ -66,11 +66,16 @@ if args.quality == 'final' and args.samples is None:
     # keyed per setup (constant) so any frame rendered alone gets its own count; the cut-away
     # close-up (all metal, 8 lights) is the expensive one and denoises cleanly at 8
     scene.cycles.adaptive_threshold = 0.06
-    for f_, n_ in ((1, 9), (61, 8), (141, SPP_FINAL)):
+    for f_, n_ in ((1, 9), (61, 7), (141, SPP_FINAL)):
         scene.cycles.samples = n_
         scene.keyframe_insert('cycles.samples', frame=f_)
+    # B only: one glossy bounce less (steel-on-steel inter-reflections), keyed at the cuts
+    for f_, n_ in ((1, 3), (61, 2), (141, 3)):
+        scene.cycles.glossy_bounces = n_
+        scene.keyframe_insert('cycles.glossy_bounces', frame=f_)
+    scene.cycles.glossy_bounces = 3
     for fc in C.fcurves_of(scene):
-        if fc.data_path == 'cycles.samples':
+        if fc.data_path in ('cycles.samples', 'cycles.glossy_bounces'):
             for kp in fc.keyframe_points:
                 kp.interpolation = 'CONSTANT'
 # same studio panels as C.setup_world()'s default (az0, half-width, el_min, el_max, strength)
@@ -155,6 +160,8 @@ GEAR_RATIO = 40.0 / 12.0
 G_SLOW = 981.0 * 0.36 ** 2    # slow motion for the bean in setups A / B (cm/s^2)
 G_C = 981.0 * 0.5 ** 2        # grounds stream in setup C (cm/s^2)
 CUT0, CUT1 = -130.0, -40.0    # cut-away wedge (deg), centred on the B camera side
+CUT0_B, CUT1_B = -160.0, -40.0  # setup B only: wider wedge (B-only copies of the cut parts) so the
+                                # section faces become thin bands at the frame edges
 
 
 def ss(e0, e1, x):
@@ -342,10 +349,12 @@ def prism(name, pts2d, z0, z1, mat, bevel=0.01, segs=2, loc=(0, 0, 0), rot=(0, 0
     return obj
 
 
-def cut_lathe(name, prof, mat, segments=256, sharp=35.0):
-    """Stationary turned part with the cut-away wedge removed (orange section caps)."""
-    return C.lathe(name, prof, segments, mat, M_SEC, closed=True, angle=360.0 - (CUT1 - CUT0),
-                   start_angle=CUT1, sharp_angle=sharp)
+def cut_lathe(name, prof, mat, segments=256, sharp=35.0, c0=None, c1=None, cap=None):
+    """Stationary turned part with the cut-away wedge [c0, c1] removed (orange section caps)."""
+    c0 = CUT0 if c0 is None else c0
+    c1 = CUT1 if c1 is None else c1
+    return C.lathe(name, prof, segments, mat, cap or M_SEC, closed=True, angle=360.0 - (c1 - c0),
+                   start_angle=c1, sharp_angle=sharp)
 
 
 def rc(pts, r, seg=2):
@@ -456,9 +465,11 @@ shaft = C.lathe('Shaft', C.round_corners([(0.0, -6.15), (0.40, -6.15), (0.40, ZB
 shaft.parent = SPIN
 
 # ---- ring burr (static, cut-away) ----
-def build_ring_burr():
-    nth, nz = 1040, 96
-    a0, a1 = math.radians(CUT1), math.radians(CUT0 + 360.0)
+def build_ring_burr(c0=None, c1=None, name='RingBurr', mats=None, nth=1040, sharp=10):
+    c0 = CUT0 if c0 is None else c0
+    c1 = CUT1 if c1 is None else c1
+    nz = 96
+    a0, a1 = math.radians(c1), math.radians(c0 + 360.0)
     th = np.linspace(a0, a1, nth)
     zr = np.linspace(ZO0, ZO1, nz)
     TH, ZZ = np.meshgrid(th, zr)
@@ -482,7 +493,7 @@ def build_ring_burr():
     cap1 = [i * nth + nth - 1 for i in range(nz)][::-1] + [iob + nth - 1, iot + nth - 1]
     polys = [cap0, cap1[::-1][::-1]]
     pm = np.concatenate([np.zeros(len(Q), np.int32), np.ones(2, np.int32)])
-    ob_ = mesh_np('RingBurr', V, Q, polys, mats=[M_BURR, M_SEC], poly_mat=pm, smooth_angle=10)
+    ob_ = mesh_np(name, V, Q, polys, mats=mats or [M_BURR, M_SEC], poly_mat=pm, smooth_angle=sharp)
     # make normals consistent
     bm = bmesh.new()
     bm.from_mesh(ob_.data)
@@ -506,23 +517,25 @@ assert _clr > 0.02
 H_OUT = 4.4
 Z_BOT = -6.3
 Z_FLOOR = -1.30              # discharge floor (top face)
-housing = cut_lathe('Housing', rc([(4.0, Z_BOT + 0.31), (H_OUT, Z_BOT + 0.31), (H_OUT, ZO1 - 0.01),
+PROF_HOUSING = (rc([(4.0, Z_BOT + 0.31), (H_OUT, Z_BOT + 0.31), (H_OUT, ZO1 - 0.01),
                                    (3.36, ZO1 - 0.01), (3.36, ZO0), (3.13, ZO0), (3.13, ZO0 - 0.24),
                                    (3.36, ZO0 - 0.24), (3.36, Z_FLOOR), (4.0, Z_FLOOR)],
-                                  [0.0, 0.03, 0.05, 0.01, 0.01, 0.01, 0.01, 0.01, 0.0, 0.0]),
-                    M_HOUSING)
+                                  [0.0, 0.03, 0.05, 0.01, 0.01, 0.01, 0.01, 0.01, 0.0, 0.0]))
+housing = cut_lathe('Housing', PROF_HOUSING, M_HOUSING)
 # lid with conical feed throat (sits on the ring burr)
 Z_LID0, Z_LID1 = ZO1 + 0.01, 3.62
-lid = cut_lathe('Lid', rc([(2.95, Z_LID0), (H_OUT, Z_LID0), (H_OUT, Z_LID1), (1.30, Z_LID1), (1.30, 3.55),
-                           (2.30, 3.0), (2.95, 2.62)], [0.01, 0.01, 0.05, 0.02, 0.05, 0.08, 0.05]), M_HOUSING)
+PROF_LID = (rc([(2.95, Z_LID0), (H_OUT, Z_LID0), (H_OUT, Z_LID1), (1.30, Z_LID1), (1.30, 3.55),
+                           (2.30, 3.0), (2.95, 2.62)], [0.01, 0.01, 0.05, 0.02, 0.05, 0.08, 0.05]))
+lid = cut_lathe('Lid', PROF_LID, M_HOUSING)
 # discharge floor plate with bearing boss
-floor = cut_lathe('FloorPlate', rc([(0.42, Z_FLOOR - 0.40), (4.0, Z_FLOOR - 0.40), (4.0, Z_FLOOR),
+PROF_FLOOR = (rc([(0.42, Z_FLOOR - 0.40), (4.0, Z_FLOOR - 0.40), (4.0, Z_FLOOR),
                                     (1.25, Z_FLOOR), (1.05, Z_FLOOR + 0.55), (0.42, Z_FLOOR + 0.55)],
-                                   [0.0, 0.0, 0.0, 0.05, 0.04, 0.01]), M_PLATE)
-bottom = cut_lathe('BottomPlate', rc([(0.42, Z_BOT), (H_OUT, Z_BOT), (H_OUT, Z_BOT + 0.30), (4.0, Z_BOT + 0.30),
+                                   [0.0, 0.0, 0.0, 0.05, 0.04, 0.01]))
+floor = cut_lathe('FloorPlate', PROF_FLOOR, M_PLATE)
+PROF_BOTTOM = (rc([(0.42, Z_BOT), (H_OUT, Z_BOT), (H_OUT, Z_BOT + 0.30), (4.0, Z_BOT + 0.30),
                                       (4.0, Z_BOT + 0.62), (1.1, Z_BOT + 0.62), (0.9, Z_BOT + 1.0),
-                                      (0.42, Z_BOT + 1.0)], [0, 0.03, 0.0, 0.0, 0.0, 0.04, 0.03, 0.0]),
-                    M_HOUSING)
+                                      (0.42, Z_BOT + 1.0)], [0, 0.03, 0.0, 0.0, 0.0, 0.04, 0.03, 0.0]))
+bottom = cut_lathe('BottomPlate', PROF_BOTTOM, M_HOUSING)
 # radial socket screws fixing the lid (split line at z = ZO1) and the floor plate
 for k in range(6):
     a = CUT1 + 20.0 + k * (360.0 - (CUT1 - CUT0) - 40.0) / 5.0
@@ -1351,13 +1364,19 @@ def update_powderB(f):
     P0, _ = powderB_pos(f - 0.5)
     # only grains that can be seen: inside the open wedge, or in the gap slits behind the section planes
     th = np.degrees(np.arctan2(P[:, 1], P[:, 0]))
-    vis = al & (th > CUT0 - 25) & (th < CUT1 + 25)
+    vis = al & (th > CUT0_B - 25) & (th < CUT1_B + 25)
+    # thin out the grains lying on the open burr face; keep them dense in the slits at the two
+    # section planes (where the teeth meet the ring) and in the exit curtain below the gap
+    edge = np.minimum(np.abs(th - CUT0_B), np.abs(th - CUT1_B))
+    in_gap = P[:, 2] > 0.03
+    vis &= (~in_gap) | (edge < 9.0) | (PB_KEEP < 0.30)
     P, V = P[vis], (P - P0)[vis]
     rot, scl = streak_rot_scale(V, PB_SIZE[vis], PB_SPIN[vis], 5.0)
     set_cloud(CLOUD_B, P, rot, scl, PB_VAR[vis])
 
 
 CLOUD_B = make_cloud('PowderB')
+PB_KEEP = np.random.default_rng(77).uniform(0, 1, N_PB)
 
 # ---- C: chute flow -> free-fall stream -> mound in the basket ----
 F_FLOW0 = F_SH + 16          # first grounds reach the chute lip region
@@ -1665,18 +1684,20 @@ def camB_pose(f):
     u = C.ease_in_out_sine(C.remap(f, F_AB, F_SH + 2))
     u2 = C.remap(f, F_SH + 2, F_BC)
     tgt0 = Vector((0.4, -0.3, 0.9))
-    tgt1 = CRUSH + Vector((-0.95, -0.3, -0.95))
-    tgt = tgt0.lerp(tgt1, u)
-    az = math.radians(C.lerp(-98.0, -110.0, u) + 10.0 * C.ease_in_out_sine(u2))
-    el = math.radians(C.lerp(15.0, 20.0, u))
-    dist = math.exp(C.lerp(math.log(25.0), math.log(16.0), u)) * (1.0 - 0.10 * u2)
+    tgt1 = Vector((0.35, -0.25, 1.0))
+    tgt = tgt0.lerp(tgt1, u) + Vector((0, 0, -0.35 * C.ease_in_out_sine(u2)))
+    az = math.radians(C.lerp(-98.0, -104.0, u) + 7.0 * C.ease_in_out_sine(u2))
+    el = math.radians(C.lerp(15.0, 17.0, u))
+    dist = math.exp(C.lerp(math.log(25.0), math.log(17.5), u)) * (1.0 + 0.04 * u2)
     cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
     return cam, tgt
 
 
 C.bake_loc(camB, lambda f: camB_pose(f)[0], F_AB, F_BC)
 C.bake_loc(tgtB, lambda f: camB_pose(f)[1], F_AB, F_BC)
-C.bake_loc(focB, lambda f: camB_pose(f)[1].lerp(CRUSH, C.smoothstep(C.remap(f, F_AB + 8, F_SH))), F_AB, F_BC)
+FRONT_B = Vector((2.1 * math.cos(math.radians(-80)), 2.1 * math.sin(math.radians(-80)), 0.8))
+C.bake_loc(focB, lambda f: camB_pose(f)[1].lerp(CRUSH, C.smoothstep(C.remap(f, F_AB + 8, F_SH))).lerp(
+    (CRUSH + FRONT_B) / 2, C.smoothstep(C.remap(f, F_SH + 6, F_SH + 24))), F_AB, F_BC)
 C.bake(camB.data, 'lens', lambda f: C.lerp(62.0, 80.0, C.ease_in_out_sine(C.remap(f, F_AB, F_SH + 2))), F_AB, F_BC)
 C.bake(camB.data.dof, 'aperture_fstop', lambda f: C.lerp(16.0, 45.0, C.ease_in_out_sine(C.remap(f, F_AB, F_SH))) / 100.0,
        F_AB, F_BC)
@@ -1843,7 +1864,140 @@ for o in bpy.data.objects:
 for cam in (camA, camB, camC):
     cam.cycles.use_motion_blur = False
 
-WORLD_STR = {'A': 0.38, 'B': 0.35, 'C': 0.25}
+
+# =============================================================================
+# SETUP B ONLY: crisper burr, darker machined section faces, wider wedge (B-only copies;
+# A and C keep the originals so their frames are unchanged)
+# =============================================================================
+
+
+def in_B(f):
+    return F_AB <= f < F_BC
+
+
+def mat_section_b(name='S03SectionB'):
+    """Burnt-orange section paint (~2 stops below C.mat_section) with fine lathe-facing marks
+    (concentric rings about the part axis) and a thin clearcoat that catches grazing light."""
+    m, new = C._new_material(name)
+    if not new:
+        return m
+    nb = C.NB(m.node_tree)
+    tc = nb.n('ShaderNodeTexCoord')
+    w1 = nb.n('ShaderNodeTexWave', wave_type='RINGS', rings_direction='SPHERICAL', wave_profile='SIN',
+              Scale=55.0, Distortion=0.3, Detail=1.0)
+    nb.link(tc, 'Object', w1, 'Vector')
+    w2 = nb.n('ShaderNodeTexNoise', Scale=60.0, Detail=2.0)
+    nb.link(tc, 'Object', w2, 'Vector')
+    h = nb.math('ADD', nb.math('MULTIPLY', nb.out(w1, 'Factor'), 0.8), nb.math('MULTIPLY', nb.out(w2, 'Factor'), 0.2))
+    col = nb.mix_rgb(nb.out(w2, 'Factor'), (0.17, 0.055, 0.010), (0.23, 0.078, 0.016))
+    bsdf = nb.n('ShaderNodeBsdfPrincipled', Roughness=0.42)
+    nb.t.links.new(col, C.sock(bsdf, 'Base Color'))
+    C.sock(bsdf, 'Coat Weight').default_value = 0.35
+    C.sock(bsdf, 'Coat Roughness').default_value = 0.12
+    nb.t.links.new(C._bump(nb, h, 0.18, 0.004), C.sock(bsdf, 'Normal'))
+    C._finish(nb, bsdf)
+    return m
+
+
+def mat_burr_ground(name='S03BurrGroundB'):
+    """Hardened, finely ground tool steel: low roughness, anisotropic along the flute helix
+    (per-vertex tangent attribute 'helix_t'), faint grinding lines."""
+    m, new = C._new_material(name)
+    if not new:
+        return m
+    nb = C.NB(m.node_tree)
+    at = nb.n('ShaderNodeAttribute', attribute_type='GEOMETRY', attribute_name='helix_t')
+    vt = nb.n('ShaderNodeVectorTransform', vector_type='VECTOR', convert_from='OBJECT', convert_to='WORLD')
+    nb.link(at, 'Vector', vt, 'Vector')
+    tc = nb.n('ShaderNodeTexCoord')
+    mp = nb.n('ShaderNodeMapping', Scale=(900.0, 900.0, 40.0))
+    nb.link(tc, 'Object', mp, 'Vector')
+    nz = nb.n('ShaderNodeTexNoise', Scale=1.0, Detail=1.0)
+    nb.link(mp, 'Vector', nz, 'Vector')
+    bsdf = nb.n('ShaderNodeBsdfPrincipled', Metallic=1.0)
+    C.sock(bsdf, 'Base Color').default_value = (0.66, 0.665, 0.68, 1.0)
+    nb.t.links.new(nb.maprange(nb.out(nz, 'Factor'), 0.3, 0.7, 0.17, 0.23, interp='LINEAR'), C.sock(bsdf, 'Roughness'))
+    C.sock(bsdf, 'Anisotropic').default_value = 0.6
+    nb.link(vt, 'Vector', bsdf, 'Tangent')
+    nb.t.links.new(C._bump(nb, nb.out(nz, 'Factor'), 0.04, 0.003), C.sock(bsdf, 'Normal'))
+    C._finish(nb, bsdf)
+    return m
+
+
+M_SEC_B = mat_section_b()
+M_BURR_B = mat_burr_ground()
+
+
+def build_inner_burr_b():
+    nth, nz = 2880, 200
+    th_ = np.linspace(0, 2 * math.pi, nth, endpoint=False)
+    zz_ = np.linspace(ZB0, ZB1, nz)
+    TH_, ZZ_ = np.meshgrid(th_, zz_)
+    R_ = r_core(ZZ_) + h_inner(TH_, ZZ_)
+    V_ = np.stack([R_ * np.cos(TH_), R_ * np.sin(TH_), ZZ_], -1).reshape(-1, 3)
+    ob = mesh_np('InnerBurrB', V_, grid_quads(nz, nth, wrap_c=True), mats=[M_BURR_B], smooth_angle=18)
+    # helix tangent (flute direction) per vertex, object space
+    dth = 2 * math.pi * K_FL / N_FL
+    dr = -0.41
+    T = np.stack([dr * np.cos(TH_) - R_ * np.sin(TH_) * dth, dr * np.sin(TH_) + R_ * np.cos(TH_) * dth,
+                  np.ones_like(TH_)], -1).reshape(-1, 3)
+    T /= np.linalg.norm(T, axis=1)[:, None]
+    a = ob.data.attributes.new('helix_t', 'FLOAT_VECTOR', 'POINT')
+    a.data.foreach_set('vector', T.astype(np.float32).ravel())
+    ob.parent = SPIN
+    return ob
+
+
+inner_burr_b = build_inner_burr_b()
+ring_burr_b = build_ring_burr(CUT0_B, CUT1_B, 'RingBurrB', [M_BURR_B, M_SEC_B])
+_rbt = np.zeros((len(ring_burr_b.data.vertices), 3), np.float32)
+_rbt[:, 2] = 1.0
+ring_burr_b.data.attributes.new('helix_t', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', _rbt.ravel())
+housing_b = cut_lathe('HousingB', PROF_HOUSING, M_HOUSING, c0=CUT0_B, c1=CUT1_B, cap=M_SEC_B)
+_bo = housing_b.modifiers.new('Outlet', 'BOOLEAN')
+_bo.operation = 'DIFFERENCE'
+_bo.object = out_cut
+_bo.solver = 'EXACT'
+lid_b = cut_lathe('LidB', PROF_LID, M_HOUSING, c0=CUT0_B, c1=CUT1_B, cap=M_SEC_B)
+floor_b = cut_lathe('FloorPlateB', PROF_FLOOR, M_PLATE, c0=CUT0_B, c1=CUT1_B, cap=M_SEC_B)
+bottom_b = cut_lathe('BottomPlateB', PROF_BOTTOM, M_HOUSING, c0=CUT0_B, c1=CUT1_B, cap=M_SEC_B)
+B_COPIES = [inner_burr_b, ring_burr_b, housing_b, lid_b, floor_b, bottom_b]
+B_ORIGINALS = [inner_burr, ring_burr, housing, lid, floor, bottom, idx]
+# fasteners that would float inside the wider B wedge
+for o in bpy.data.objects:
+    if o.name.startswith(('LidScrew', 'FloorScrew')):
+        a_ = math.degrees(math.atan2(o.location.y, o.location.x))
+        if CUT0_B - 3 < a_ < CUT1_B + 3:
+            B_ORIGINALS.append(o)
+for o in B_COPIES:
+    C.hide_between(o, in_B)
+for o in B_ORIGINALS:
+    C.hide_between(o, lambda f: not in_B(f))
+for o in B_COPIES:
+    o.cycles.use_motion_blur = False
+for coll, objs in ((EDGE_B, [inner_burr_b, ring_burr_b]), (NOT_HOUSING, [housing_b, lid_b, floor_b, bottom_b])):
+    for o in objs:
+        coll.objects.link(o)
+for co in NOT_HOUSING.collection_objects:
+    co.light_linking.link_state = 'EXCLUDE'
+# long thin strips: a bright specular line runs along every flute crest as the burr turns
+CREST_ONLY = bpy.data.collections.new('S03CrestB')
+CREST_ONLY.objects.link(inner_burr_b)
+CREST_ONLY.objects.link(ring_burr_b)
+crestL = C.area_light('CrestBL', BUR_C + C.orbit((0, 0, 0), 24, -145, 22), BUR_C, (0.35, 22), 2.0, 6500)
+crestR = C.area_light('CrestBR', BUR_C + C.orbit((0, 0, 0), 24, -55, 26), BUR_C, (0.35, 22), 1.4, 6500)
+# grains: grazing light across the open wedge so they separate from the steel
+GRAIN_B = bpy.data.collections.new('S03GrainB')
+GRAIN_B.objects.link(CLOUD_B)
+grainL = C.area_light('GrainRimBL', Vector((0, 0, 0.2)) + C.orbit((0, 0, 0), 16, -150, -4), Vector((0, 0, 0.2)),
+                      (1.0, 6), 2.5, 6500)
+grainR = C.area_light('GrainRimBR', Vector((0, 0, 0.2)) + C.orbit((0, 0, 0), 16, -48, 6), Vector((0, 0, 0.2)),
+                      (1.0, 6), 2.5, 6500)
+for L_, rc_ in ((crestL, CREST_ONLY), (crestR, CREST_ONLY), (grainL, GRAIN_B), (grainR, GRAIN_B)):
+    L_.light_linking.receiver_collection = rc_
+    bake_energy(L_, on_B)
+
+WORLD_STR = {'A': 0.38, 'B': 0.10, 'C': 0.25}
 C.bake(_env.inputs['Strength'], 'default_value',
        lambda f: WORLD_STR['A'] if f < F_AB else WORLD_STR['B'] if f < F_BC else WORLD_STR['C'])
 for fc in C.fcurves_of(WORLD):
