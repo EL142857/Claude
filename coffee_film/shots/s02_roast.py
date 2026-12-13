@@ -54,7 +54,7 @@ C.setup_world(strength=0.5)
 # render budget (measured on the 4-core box, f200 1080p): metal-on-metal interior -> cap glossy
 # depth; perforations need transparency.  World importance sampling and the light tree cost
 # ~35% of the path time here for no visible gain (the world is a dim reflection source and the
-# light rig is a handful of area lights), and 12 spp + OIDN (albedo/normal) is indistinguishable
+# light rig is a handful of area lights), and 10 spp + OIDN (albedo/normal) is indistinguishable
 # from 32 spp on these low-key frames (A/B checked at f36 / f200), so 'final' is trimmed for this
 # shot (32 spp would be ~95 s/frame on the 4-core box).
 scene.cycles.max_bounces = 8
@@ -63,7 +63,7 @@ scene.cycles.transparent_max_bounces = 8
 scene.cycles.use_light_tree = False
 scene.world.cycles.sampling_method = 'NONE'
 if args.quality == 'final' and args.samples is None:
-    scene.cycles.samples = 12
+    scene.cycles.samples = 10
     scene.cycles.adaptive_threshold = 0.05
 
 # =============================================================================
@@ -1262,9 +1262,17 @@ B_lamp = C.area_light('B_DrumLamp', (X1 - 0.3, -0.6, 2.8), (-3.0, 2.6, -2.0), (1
 bake_energy(B_lamp, on_B)
 FLOOR_EXCL = bpy.data.collections.new('FloorOnly')
 FLOOR_EXCL.objects.link(bpy.data.objects['Floor'])
-for _L in (B_rimL, B_rimR, B_key, B_in):
+for _L in (B_rimR, B_key, B_in):
     _L.light_linking.receiver_collection = FLOOR_EXCL
     FLOOR_EXCL.collection_objects[0].light_linking.link_state = 'EXCLUDE'
+# the left rim sits near the mirror direction of the plinth's top deck -> it would flare white in
+# the title-safe corner; it only needs to trace the housing's left edges
+RIML_EXCL = bpy.data.collections.new('RimLExcl')
+for _n in ('Floor', 'Plinth'):
+    RIML_EXCL.objects.link(bpy.data.objects[_n])
+B_rimL.light_linking.receiver_collection = RIML_EXCL
+for _co in RIML_EXCL.collection_objects:
+    _co.light_linking.link_state = 'EXCLUDE'
 # hot air rising in the gap behind the drum: warm light washing the jacket's inner wall, seen
 # glowing through the perforations of the drum's back wall
 hb = C.area_light('BackGapGlow', (0, 6.35, -3.6), (0, 8.2, 2.5), (10.0, 0.6), 1.0, color=C.kelvin(1600),
