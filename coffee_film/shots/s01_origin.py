@@ -37,7 +37,85 @@ SHOT, FRAMES = 's01_origin', 144
 args = C.parse_args()
 C.reset_scene()
 scene = C.setup_scene(FRAMES, args.quality, args.samples, args.res)
-C.setup_world(strength=0.45)
+SPP_FINAL_A, SPP_FINAL_B = 10, 12
+if args.quality == 'final' and args.samples is None:
+    # render budget (~4 s per sample per 1080p frame here): every pixel of the macro hits the
+    # bean (SSS + bump + coat) or the DOF-blurred blades, so adaptive sampling never stops early.
+    # OIDN at 1080p is clean at 10 spp on the macro and 12 on the reveal (checked against 16 / 32).
+    # Keyed per setup (constant interpolation) so any frame rendered alone gets its own count.
+    for f, n in ((1, SPP_FINAL_A), (70, SPP_FINAL_B)):   # 70 = F_CUT
+        scene.cycles.samples = n
+        scene.keyframe_insert('cycles.samples', frame=f)
+    for fc in C.fcurves_of(scene):
+        if fc.data_path == 'cycles.samples':
+            for kp in fc.keyframe_points:
+                kp.interpolation = 'CONSTANT'
+WORLD_STRENGTH = 0.45
+C.setup_world(strength=WORLD_STRENGTH)
+
+# same studio panels as C.setup_world()'s default (az0, half-width, el_min, el_max, strength)
+_STUDIO_PANELS = [(0, 180, 72, 90, 0.55), (-130, 22, 8, 42, 1.1), (-50, 14, 5, 30, 0.35),
+                  (35, 3.0, -5, 55, 3.0), (145, 3.0, -5, 55, 3.0), (90, 30, -8, 4, 0.12)]
+
+
+def world_to_image(world, res=(2048, 1024)):
+    """Render budget: the procedural studio world (~80 math nodes) is evaluated for every
+    world hit and every world light sample, ~30% of the path-tracing time here.  Evaluate
+    the identical panel formula once in numpy into an equirect image and look that up
+    instead (the camera-ray backdrop branch is kept as is)."""
+    w, h = res
+    az = ((np.arange(w) + 0.5) / w - 0.5) * 360.0
+    el = ((np.arange(h) + 0.5) / h - 0.5) * 180.0
+    AZ, EL = np.meshgrid(az, el)
+
+    def smooth_falloff(d, edge, soft):            # == NB.maprange(d, edge, edge - soft, 0, 1) SMOOTHSTEP
+        t = np.clip((edge - d) / soft, 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+    total = np.full_like(AZ, 0.012)
+    for (a0, aw, e0, e1, st) in _STUDIO_PANELS:
+        d = np.abs(np.mod(AZ - a0 + 180.0, 360.0) - 180.0)
+        fa = smooth_falloff(d, aw, max(0.6, aw * 0.15))
+        ec, ew = (e0 + e1) / 2.0, (e1 - e0) / 2.0
+        fe = smooth_falloff(np.abs(EL - ec), ew, max(0.8, ew * 0.2))
+        total += fa * fe * st
+    px = np.ones((h, w, 4), dtype=np.float32)
+    px[..., 0], px[..., 1], px[..., 2] = total * 0.97, total * 0.99, total
+    img = bpy.data.images.new('S01StudioEnv', w, h, alpha=True, float_buffer=True)
+    img.colorspace_settings.name = 'Linear Rec.709'
+    img.pixels.foreach_set(px.ravel())
+    img.pack()
+    nt = world.node_tree
+    env = [n for n in nt.nodes if n.type == 'BACKGROUND' and n.inputs['Color'].is_linked][0]
+    for l in list(env.inputs['Color'].links):
+        nt.links.remove(l)
+    nb = C.NB(nt, clear=False)
+    tc = nb.n('ShaderNodeTexCoord')
+    nrm = nb.n('ShaderNodeVectorMath', operation='NORMALIZE')
+    nb.link(tc, 'Generated', nrm, 0)
+    sep = nb.n('ShaderNodeSeparateXYZ')
+    nb.link(nrm, 'Vector', sep, 'Vector')
+    u = nb.math('ADD', nb.math('MULTIPLY', nb.math('ARCTAN2', nb.out(sep, 'Y'), nb.out(sep, 'X')), 0.5 / math.pi), 0.5)
+    v = nb.math('ADD', nb.math('MULTIPLY', nb.math('ARCSINE', nb.out(sep, 'Z')), 1.0 / math.pi), 0.5)
+    uv = nb.n('ShaderNodeCombineXYZ')
+    nb.t.links.new(u, uv.inputs[0])
+    nb.t.links.new(v, uv.inputs[1])
+    it = nb.n('ShaderNodeTexImage', interpolation='Linear', extension='REPEAT')
+    it.image = img
+    nb.link(uv, 'Vector', it, 'Vector')
+    nb.link(it, 'Color', env, 'Color')
+    # drop the now-unused procedural panel nodes
+    used, stack = set(), [n for n in nt.nodes if n.type == 'OUTPUT_WORLD']
+    while stack:
+        n = stack.pop()
+        if n.name in used:
+            continue
+        used.add(n.name)
+        stack += [l.from_node for sk in n.inputs for l in sk.links]
+    for n in [n for n in nt.nodes if n.name not in used]:
+        nt.nodes.remove(n)
+
+
+world_to_image(scene.world)
 
 # =============================================================================
 # TIMING
@@ -770,10 +848,8 @@ def on_B(f):
 def bake_energy(obj, fn):
     base = obj.data.energy
     C.bake(obj.data, 'energy', lambda f: base * fn(f))
-    if os.environ.get('S01_HIDE', '1') == '1':
-        # lights of the other setup are removed from the render, not just dimmed to zero,
-        # so they cost nothing in the light tree
-        C.bake(obj, 'hide_render', lambda f: fn(f) <= 0.0)
+    # lights of the other setup are removed from the render, not just dimmed to zero
+    C.bake(obj, 'hide_render', lambda f: fn(f) <= 0.0)
 
 
 def aim_e(src, dst):
@@ -876,68 +952,5 @@ EVENTS = [
     {"t": int(round(F_RELEASE)), "kind": "whoosh", "end": int(round(F_RELEASE)) + 10,
      "desc": "bean drops through the aperture into darkness", "intensity": 0.5},
 ]
-
-if os.environ.get('S01_OFF'):   # debug: switch lights off by name ('World' = world)
-    for nm in os.environ['S01_OFF'].split(','):
-        if nm == 'World':
-            scene.world.node_tree.nodes['Background'].inputs['Strength'].default_value = 0.0
-        elif nm in bpy.data.objects:
-            bpy.data.objects[nm].data.animation_data_clear()
-            bpy.data.objects[nm].data.energy = 0.0
-
-if os.environ.get('S01_CY'):   # debug: cycles overrides, e.g. glossy_bounces=2,use_denoising=0
-    for kv in os.environ['S01_CY'].split(','):
-        k, v = kv.split('=')
-        setattr(scene.cycles, k, type(getattr(scene.cycles, k))(float(v)) if not isinstance(getattr(scene.cycles, k), str) else v)
-
-if os.environ.get('S01_MATOVR'):   # debug: plain material override to measure shading cost
-    scene.view_layers[0].material_override = C.mat_paint('Ovr', (0.5, 0.5, 0.5), rough=0.5, coat=0)
-
-if os.environ.get('S01_BEANDBG'):   # debug: bean shading variants
-    bsdf = [n for n in bean.active_material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'][0]
-    mode = os.environ['S01_BEANDBG']
-    if mode == 'orig':
-        import importlib.util
-        spec = importlib.util.spec_from_file_location('cb', '/tmp/claude-0/s/156662823851/scratchpad/s01_origin/common_backup.py')
-        cb = importlib.util.module_from_spec(spec); spec.loader.exec_module(cb)
-        bean.data.materials[0] = cb.mat_bean('BeanOrig')
-    elif mode == 'plainbean':
-        bean.data.materials[0] = C.mat_paint('PlainBean', (0.1, 0.15, 0.08), rough=0.45, coat=0)
-    elif mode in ('nocoat', 'nosheen'):
-        sk = 'Coat Weight' if mode == 'nocoat' else 'Sheen Weight'
-        for l in list(bsdf.inputs[sk].links):
-            bean.active_material.node_tree.links.remove(l)
-        bsdf.inputs[sk].default_value = 0.0
-    elif mode == 'nobump':
-        for sk in ('Normal', 'Coat Normal'):
-            for l in list(bsdf.inputs[sk].links):
-                bean.active_material.node_tree.links.remove(l)
-    elif mode == 'nosss':
-        for l in list(bsdf.inputs['Subsurface Weight'].links):
-            bean.active_material.node_tree.links.remove(l)
-        bsdf.inputs['Subsurface Weight'].default_value = 0.0
-    else:
-        bsdf.subsurface_method = mode
-
-if os.environ.get('S01_NOLINK'):   # debug: drop all light linking
-    for o in scene.objects:
-        if o.type == 'LIGHT':
-            o.light_linking.receiver_collection = None
-
-if os.environ.get('S01_HIDEOBJ'):   # debug: hide objects whose name starts with any prefix
-    for o in scene.objects:
-        if any(o.name.startswith(pf) for pf in os.environ['S01_HIDEOBJ'].split(',')):
-            o.animation_data_clear() if o.type == 'LIGHT' else None
-            o.hide_render = True
-
-if os.environ.get('S01_PROJ'):
-    from bpy_extras.object_utils import world_to_camera_view
-    for fr in (70, 106, 144):
-        scene.frame_set(fr)
-        cam = camA if fr < F_CUT else camB
-        pts = {'ctr': (0, 0, 1.0), 'left': (-3.95, 0, 0.2), 'front': (0, -3.95, 0.2), 'frontleft': (-2.8, -2.8, 0.2),
-               'right': (3.95, 0, 0.2), 'back': (0, 3.95, 1.0), 'pin': tuple(pin_world(fr))}
-        out = {k: tuple(round(c, 3) for c in world_to_camera_view(scene, cam, Vector(v))[:2]) for k, v in pts.items()}
-        print('[proj]', fr, out)
 
 C.finalize(SHOT, args, events=EVENTS)

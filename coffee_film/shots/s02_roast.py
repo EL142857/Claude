@@ -51,6 +51,10 @@ args = C.parse_args()
 C.reset_scene()
 scene = C.setup_scene(FRAMES, args.quality, args.samples, args.res)
 C.setup_world(strength=0.5)
+# render budget: metal-on-metal interior -> cap glossy depth; perforations need transparency
+scene.cycles.max_bounces = 8
+scene.cycles.glossy_bounces = 3
+scene.cycles.transparent_max_bounces = 8
 
 # =============================================================================
 # TIMING
@@ -209,20 +213,10 @@ def mat_perforated(name='DrumPerf'):
     # steel: circumferential polish + faint straw/bronze heat tint mottling
     nz = nb.n('ShaderNodeTexNoise', Scale=0.35, Detail=4.0, Roughness=0.6)
     nb.link(tc, 'Object', nz, 'Vector')
-    col = nb.mix_rgb(nb.maprange(nb.out(nz, 'Factor'), 0.35, 0.7, 0.0, 1.0),
-                     (0.60, 0.60, 0.61), (0.62, 0.52, 0.40))
-    bsdf = nb.n('ShaderNodeBsdfPrincipled', Metallic=1.0, Roughness=0.3)
+    col = nb.mix_rgb(nb.maprange(nb.out(nz, 'Factor'), 0.3, 0.75, 0.0, 1.0),
+                     (0.40, 0.385, 0.37), (0.42, 0.33, 0.24))      # heat-tinted, oil-seasoned stainless
+    bsdf = nb.n('ShaderNodeBsdfPrincipled', Metallic=1.0, Roughness=0.36)
     nb.t.links.new(col, C.sock(bsdf, 'Base Color'))
-    tg = nb.n('ShaderNodeTangent', direction_type='RADIAL', axis='X')
-    nb.link(tg, 'Tangent', bsdf, 'Tangent')
-    C.sock(bsdf, 'Anisotropic').default_value = 0.5
-    mp = nb.n('ShaderNodeMapping', Scale=(260.0, 4.0, 4.0))
-    nb.link(tc, 'Object', mp, 'Vector')
-    sc = nb.n('ShaderNodeTexNoise', Scale=3.0, Detail=3.0)
-    nb.link(mp, 'Vector', sc, 'Vector')
-    bump = nb.n('ShaderNodeBump', Strength=0.05, Distance=0.01)
-    nb.link(sc, 'Factor', bump, 'Height')
-    nb.link(bump, 'Normal', bsdf, 'Normal')
     tr = nb.n('ShaderNodeBsdfTransparent')
     mx = nb.n('ShaderNodeMixShader')
     nb.t.links.new(hole, mx.inputs[0])
@@ -265,31 +259,88 @@ def mat_burner(name='BurnerPorts', strength=26.0):
     return m
 
 
+def mat_bean_crowd(name='BeanCrowd'):
+    """Lean variant of C.mat_bean for the 400-bean crowd (render budget): same roast ramp, per-bean
+    variation, green hue drift, crease silverskin and gloss behaviour, but three noise lookups
+    instead of ~12 and no subsurface / sheen (invisible at crowd scale, expensive)."""
+    m, new = C._new_material(name)
+    if not new:
+        return m
+    nb = C.NB(m.node_tree)
+    # per-bean data arrives as geometry attributes from the BeanCloud point cloud (see below)
+    roast = nb.out(nb.n('ShaderNodeAttribute', attribute_type='GEOMETRY', attribute_name='roast'), 'Factor')
+    crease = nb.out(nb.n('ShaderNodeAttribute', attribute_type='GEOMETRY', attribute_name='crease'), 'Factor')
+    brnd = nb.out(nb.n('ShaderNodeAttribute', attribute_type='GEOMETRY', attribute_name='bean_rnd'), 'Factor')
+    lpos = nb.out(nb.n('ShaderNodeAttribute', attribute_type='GEOMETRY', attribute_name='lpos'), 'Vector')
+    rnd = nb.math('MULTIPLY', nb.math('SUBTRACT', brnd, 0.5), 0.1)
+    ofs = nb.n('ShaderNodeVectorMath', operation='SCALE')
+    nb.t.links.new(brnd, C.sock(ofs, 'Scale'))
+    C.sock(ofs, 'Vector').default_value = (37.0, 11.0, 23.0)
+    co = nb.n('ShaderNodeVectorMath', operation='ADD')
+    nb.t.links.new(lpos, co.inputs[0])
+    nb.link(ofs, 'Vector', co, 1)
+    co = nb.out(co, 'Vector')
+    green = nb.maprange(roast, 0.02, 0.2, 1.0, 0.0)
+    n1 = nb.n('ShaderNodeTexNoise', Scale=2.4, Detail=3.0, Roughness=0.6)
+    nb.t.links.new(co, n1.inputs['Vector'])
+    mot = nb.out(n1, 'Factor')
+    r_eff = nb.math('ADD', nb.math('ADD', roast, rnd), nb.math('MULTIPLY', nb.math('SUBTRACT', mot, 0.5), 0.12),
+                    clamp=True)
+    base = nb.ramp(r_eff, C.BEAN_RAMP)
+    gcol = nb.mix_rgb(nb.maprange(mot, 0.32, 0.68, 0.0, 1.0), (0.070, 0.150, 0.098), (0.170, 0.185, 0.072))
+    base = nb.mix_rgb(nb.math('MULTIPLY', green, 0.75), base, gcol)
+    ss = nb.math('MULTIPLY', nb.maprange(crease, 0.04, 0.30, 0.0, 1.0),
+                 nb.maprange(roast, 0.0, 0.6, 0.9, 0.5, interp='LINEAR'))
+    ss_col = nb.mix_rgb(nb.maprange(roast, 0.05, 0.5, 0.0, 1.0), (0.70, 0.70, 0.62), (0.55, 0.42, 0.25))
+    base = nb.mix_rgb(ss, base, ss_col)
+    # relief: lumpy undulation + longitudinal wrinkles (stronger while green)
+    n2 = nb.n('ShaderNodeTexNoise', Scale=6.0, Detail=2.0, Roughness=0.5)
+    nb.t.links.new(co, n2.inputs['Vector'])
+    mp = nb.n('ShaderNodeMapping', Scale=(0.35, 2.2, 2.2))
+    nb.t.links.new(co, mp.inputs['Vector'])
+    n3 = nb.n('ShaderNodeTexNoise', Scale=7.0, Detail=1.0, Roughness=0.5, Distortion=0.8)
+    nb.link(mp, 'Vector', n3, 'Vector')
+    wr = nb.math('SUBTRACT', 1.0, nb.math('ABSOLUTE', nb.math('SUBTRACT', nb.math('MULTIPLY', nb.out(n3, 'Factor'), 2.0),
+                                                              1.0)))
+    h = nb.math('ADD', nb.math('MULTIPLY', nb.out(n2, 'Factor'), 0.45),
+                nb.math('MULTIPLY', wr, nb.maprange(green, 0.0, 1.0, 0.08, 0.16, interp='LINEAR')))
+    bsdf = nb.n('ShaderNodeBsdfPrincipled')
+    nb.t.links.new(base, C.sock(bsdf, 'Base Color'))
+    rough = nb.n('ShaderNodeMix', data_type='FLOAT')
+    nb.t.links.new(green, C.sock(rough, 'Factor'))
+    nb.t.links.new(nb.maprange(r_eff, 0.0, 1.0, 0.50, 0.30, interp='LINEAR'), C.sock(rough, 'A'))
+    C.sock(rough, 'B').default_value = 0.45
+    nb.t.links.new(C.sock(rough, 'Result', output=True), C.sock(bsdf, 'Roughness'))
+    coat = nb.math('MAXIMUM', nb.maprange(r_eff, 0.7, 1.0, 0.0, 0.15), nb.math('MULTIPLY', green, 0.32))
+    nb.t.links.new(coat, C.sock(bsdf, 'Coat Weight'))
+    C.sock(bsdf, 'Coat Roughness').default_value = 0.12
+    C.sock(bsdf, 'Specular IOR Level').default_value = 0.45
+    nb.t.links.new(C._bump(nb, h, 0.32, 0.02), C.sock(bsdf, 'Normal'))
+    C._finish(nb, bsdf)
+    return m
+
+
 M_POWDER = C.mat_powdercoat()
 M_POWDER_FINE = C.mat_powdercoat('PowderFine', color=(0.016, 0.016, 0.017), rough=0.42)
 M_STEEL_BR = C.mat_brushed_steel('PlateSteel', scale=0.6)
-M_TURNED = C.mat_turned_steel('DoorTurned', axis='X', scale=0.8)
+M_TURNED = C.mat_metal('DoorTurned', (0.55, 0.55, 0.56), 0.28, 'turned', scale=0.8, axis='X')
 M_CHROME = C.mat_chrome()
 M_BRASS = C.mat_brass('BrassX', finish='turned')
 M_BRASS_Z = C.mat_brass('BrassZ', finish='turned')
 M_GLASS = C.mat_glass('SightGlass', tint=(0.96, 0.98, 0.97))
 M_GUN = C.mat_gunmetal()
 M_RUBBER = C.mat_rubber()
-M_JIN = C.mat_metal('JacketInner', color=(0.34, 0.30, 0.27), rough=0.42, finish='blasted')
+M_JIN = C.mat_paint('JacketLining', color=(0.16, 0.135, 0.115), rough=0.75, coat=0.0)   # scaled, heat-darkened
 M_INSUL = C.mat_paint('SectionInsul', color=(0.13, 0.125, 0.115), rough=0.9, coat=0.0)
-M_DRUM_STEEL = cut_wrap(C.mat_metal('DrumSteel', color=(0.52, 0.52, 0.53), rough=0.34, finish='brushed',
-                                    aniso=0.5))
-M_DRUM_TURN = cut_wrap(C.mat_metal('DrumTurned', color=(0.74, 0.74, 0.75), rough=0.22, finish='turned', axis='X'))
+M_DRUM_STEEL = cut_wrap(C.mat_metal('DrumSteel', color=(0.36, 0.345, 0.33), rough=0.4, finish='brushed',
+                                    aniso=0.4))
+M_DRUM_TURN = cut_wrap(C.mat_metal('DrumTurned', color=(0.44, 0.43, 0.42), rough=0.3, finish='turned', axis='X'))
 M_PERF = cut_wrap(mat_perforated(), backface=False)
-M_BEAN = C.mat_bean('BeanS02')
-_bsdf = [n for n in M_BEAN.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'][0]
-for _l in list(_bsdf.inputs['Subsurface Weight'].links):
-    M_BEAN.node_tree.links.remove(_l)
-_bsdf.inputs['Subsurface Weight'].default_value = 0.0
+M_BEAN = mat_bean_crowd()
 M_WHITE = C.mat_paint('DialWhite', color=(0.86, 0.86, 0.84), rough=0.45, coat=0.0)
 M_NEEDLE = C.mat_paint('NeedleOrange', color=(0.95, 0.30, 0.04), rough=0.3, coat=0.4)
 M_DIALFACE = C.mat_paint('DialFace', color=(0.008, 0.008, 0.009), rough=0.62, coat=0.0)
-M_FLOOR = C.mat_backdrop('FloorDark', color=(0.020, 0.020, 0.022), rough=0.55)
+M_FLOOR = C.mat_backdrop('FloorDark', color=(0.030, 0.030, 0.032), rough=0.38)
 
 
 # =============================================================================
@@ -375,10 +426,6 @@ def bool_cut(o, cutter=CUTTER, name='Cut'):
 TEMPL = [C.make_bean(f'BeanV{v}', seed=31 + v, detail='low', mat=M_BEAN) for v in range(5)]
 HERO = C.make_bean('HeroBean', seed=7, detail='high', mat=M_BEAN)
 TEMPLATES = [HERO] + TEMPL
-for t in TEMPLATES:
-    t.location = (0, 0, -200)
-    t.hide_render = True
-    t.hide_viewport = True
 
 NSIM = FRAMES - F_SIM0 + 1
 SIM_PARAMS = dict(v=3, n=N_BEANS, nsim=NSIM, R=R_IN, X=(X0, X1), vane=(VANE_H, VANE_T, N_VANE, VANE_TW),
@@ -607,41 +654,112 @@ def roast_at(f):
     return 0.06 + 0.74 * (0.5 * u + 0.5 * C.ease_in_out_sine(u))
 
 
-BEANS = []
-key_frames = list(range(F_VIS0, FRAMES + 1))
-rkey_frames = list(range(F_VIS0, FRAMES + 1, 2)) + ([FRAMES] if (FRAMES - F_VIS0) % 2 else [])
+# The crowd is ONE object: a point cloud holding every bean's baked pose for every frame
+# (attributes frame / rot / var / roast / bean_rnd).  Geometry Nodes keeps the points of the
+# current frame, instances the (shape-keyed, evaluated) variant templates on them and realizes
+# the result, so Cycles traces a single BVH instead of 400 overlapping objects.  Pure function
+# of the frame number -> any frame renders correctly in isolation.
+TRACK_FRAMES = list(range(F_VIS0, FRAMES + 1))
 rnd_b = random.Random(99)
+_bean_off = np.array([rnd_b.uniform(-0.035, 0.035) for _ in range(N_BEANS)], np.float32)
+_bean_rnd = np.array([rnd_b.random() for _ in range(N_BEANS)], np.float32)
+nT = len(TRACK_FRAMES)
+T_POS = np.zeros((nT, N_BEANS, 3), np.float32)
+T_ROT = np.zeros((nT, N_BEANS, 4), np.float32)
 for i in range(N_BEANS):
-    t = TEMPLATES[SIM_VAR[i]]
-    o = C.instance(t, f'Bean{i:03d}')
-    o.hide_viewport = False
-    o.rotation_mode = 'QUATERNION'
-    o.cycles.use_deform_motion = False
-    locs, quats = [], []
     qprev = None
-    for f in key_frames:
-        s = sim_index(f)
-        p = Vector(SIM_LOC[s, i])
-        q = Quaternion(SIM_QUAT[s, i])
+    for k, f in enumerate(TRACK_FRAMES):
+        s_ = sim_index(f)
+        p = Vector(SIM_LOC[s_, i])
+        q = Quaternion(SIM_QUAT[s_, i])
         dl, dq = hop_offset(i, f)
         p = p + dl
         q = q @ dq
         if qprev is not None and q.dot(qprev) < 0:
             q.negate()
         qprev = q
-        locs.append(p)
-        quats.append(q)
-    for k in range(3):
-        write_keys(o, 'location', key_frames, [v[k] for v in locs], index=k)
-    for k in range(4):
-        write_keys(o, 'rotation_quaternion', key_frames, [q[k] for q in quats], index=k)
-    off = rnd_b.uniform(-0.035, 0.035)
-    write_keys(o, '["roast"]', rkey_frames, [max(0.0, roast_at(f) + off) for f in rkey_frames])
-    write_keys(o, 'hide_render', [1, F_VIS0], [1.0, 0.0], interp=0)
-    BEANS.append(o)
-for t in TEMPLATES:
-    write_keys(t.data.shape_keys, 'key_blocks["Roasted"].value', rkey_frames,
-               [min(1.0, roast_at(f) / 0.7) for f in rkey_frames])
+        T_POS[k, i] = p
+        T_ROT[k, i] = (q.w, q.x, q.y, q.z)
+T_FRAME = np.repeat(np.array(TRACK_FRAMES, np.float32), N_BEANS)
+T_ROAST = np.clip(np.array([[roast_at(f)] for f in TRACK_FRAMES], np.float32) + _bean_off[None, :], 0.0, 1.0)
+
+tcoll = bpy.data.collections.new('BeanTemplates')          # not linked to the scene: never rendered itself
+for k, t in enumerate(TEMPLATES):
+    for c in list(t.users_collection):
+        c.objects.unlink(t)
+    t.name = f'BT{k}'
+    tcoll.objects.link(t)
+    t.location = (0, 0, 0)
+    t.hide_render = False
+    t.hide_viewport = False
+    me = t.data
+    co = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get('co', co)
+    me.attributes.new('lpos', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', co)   # bean-local texture space
+    write_keys(me.shape_keys, 'key_blocks["Roasted"].value', TRACK_FRAMES,
+               [min(1.0, roast_at(f) / 0.7) for f in TRACK_FRAMES])
+
+tme = bpy.data.meshes.new('BeanTracks')
+tme.vertices.add(nT * N_BEANS)
+tme.vertices.foreach_set('co', T_POS.ravel())
+for nm, typ, data, key in (('frame', 'FLOAT', T_FRAME, 'value'),
+                           ('var', 'INT', np.tile(SIM_VAR.astype(np.int32), nT), 'value'),
+                           ('roast', 'FLOAT', T_ROAST.ravel(), 'value'),
+                           ('bean_rnd', 'FLOAT', np.tile(_bean_rnd, nT), 'value'),
+                           ('rot', 'QUATERNION', T_ROT.ravel(), 'value')):
+    tme.attributes.new(nm, typ, 'POINT').data.foreach_set(key, data)
+BEAN_CLOUD = C.link(bpy.data.objects.new('BeanCloud', tme))
+
+
+def bean_cloud_nodes():
+    ng = bpy.data.node_groups.new('BeanCloudGN', 'GeometryNodeTree')
+    ng.interface.new_socket(name='Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
+    ng.interface.new_socket(name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    N = ng.nodes
+    Lk = ng.links.new
+    gin, gout = N.new('NodeGroupInput'), N.new('NodeGroupOutput')
+
+    def named(name, dtype):
+        n = N.new('GeometryNodeInputNamedAttribute')
+        n.data_type = dtype
+        n.inputs['Name'].default_value = name
+        return n.outputs['Attribute']
+
+    st = N.new('GeometryNodeInputSceneTime')
+    d = N.new('ShaderNodeMath')
+    d.operation = 'SUBTRACT'
+    Lk(named('frame', 'FLOAT'), d.inputs[0])
+    Lk(st.outputs['Frame'], d.inputs[1])
+    ab = N.new('ShaderNodeMath')
+    ab.operation = 'ABSOLUTE'
+    Lk(d.outputs[0], ab.inputs[0])
+    lt = N.new('ShaderNodeMath')
+    lt.operation = 'LESS_THAN'
+    Lk(ab.outputs[0], lt.inputs[0])
+    lt.inputs[1].default_value = 0.5
+    sep = N.new('GeometryNodeSeparateGeometry')
+    sep.domain = 'POINT'
+    Lk(gin.outputs[0], sep.inputs['Geometry'])
+    Lk(lt.outputs[0], sep.inputs['Selection'])
+    ci = N.new('GeometryNodeCollectionInfo')
+    ci.transform_space = 'ORIGINAL'
+    ci.inputs['Collection'].default_value = tcoll
+    ci.inputs['Separate Children'].default_value = True
+    ci.inputs['Reset Children'].default_value = True
+    iop = N.new('GeometryNodeInstanceOnPoints')
+    Lk(sep.outputs['Selection'], iop.inputs['Points'])
+    Lk(ci.outputs[0], iop.inputs['Instance'])
+    iop.inputs['Pick Instance'].default_value = True
+    Lk(named('var', 'INT'), iop.inputs['Instance Index'])
+    Lk(named('rot', 'QUATERNION'), iop.inputs['Rotation'])
+    rl = N.new('GeometryNodeRealizeInstances')
+    Lk(iop.outputs['Instances'], rl.inputs['Geometry'])
+    Lk(rl.outputs['Geometry'], gout.inputs[0])
+    return ng
+
+
+_mod = BEAN_CLOUD.modifiers.new('BeanCloud', 'NODES')
+_mod.node_group = bean_cloud_nodes()
 
 # =============================================================================
 # DRUM (rotating; cut in the shader)
@@ -666,9 +784,10 @@ drum_part(lathe_x('DrumRingFar', C.round_corners([(R_IN, X0 + 0.4), (R_OUT + 0.2
                                                   (R_IN, X0 - 0.15)], 0.03, 1, closed=True), M_DRUM_TURN, cut=False,
                   segments=200))
 # back disc with hub (inner face = X0)
+M_DRUM_DARK = cut_wrap(C.mat_metal('DrumBlued', color=(0.10, 0.10, 0.11), rough=0.34, finish='turned', axis='X'))
 drum_part(lathe_x('DrumBackDisc', C.round_corners([(0.0, X0 - 0.15), (R_IN, X0 - 0.15), (R_IN, X0),
                                                    (1.6, X0), (1.45, X0 + 0.22), (0.0, X0 + 0.22)], 0.03, 1, closed=True),
-                  M_DRUM_TURN, cut=False, segments=200))
+                  M_DRUM_DARK, cut=False, segments=200))
 drum_part(lathe_x('DrumShaft', [(0.0, X0 - 0.5), (0.75, X0 - 0.5), (0.75, X0 - 0.15), (0.0, X0 - 0.15)],
                   M_DRUM_TURN, cut=False, segments=64))
 # hub bolts on the back disc (inner face)
@@ -961,6 +1080,36 @@ kpt.parent = knob
 # knob turns to ~7 when the burner is lit
 C.bake(knob, 'rotation_euler', lambda f: Euler((0, 0, -math.radians(-135 + 27 * (2.0 + 5.0 * C.smootherstep(
     C.remap(f, 1, F_IGNITE - 1)))))), 1, FRAMES)
+# amber 'BURNER ON' pilot lamp (faceted jewel in a brass bezel) between knob and dial
+LAMP_C = console_point(DIAL_C.x + 3.0, -14.7 + 2.95)
+lamp_root = C.empty('LampRoot')
+lamp_root.location = LAMP_C
+lamp_root.rotation_euler = Euler((math.radians(90 - TILT), 0, 0))
+lb = C.lathe('LampBezel', C.round_corners([(0, 0.0), (0.62, 0.0), (0.62, 0.32), (0.5, 0.42), (0.38, 0.42),
+                                            (0.38, 0.2), (0, 0.2)], [0, 0.02, 0.05, 0.04, 0.02, 0, 0], 2), 64, M_BRASS_Z)
+lb.parent = lamp_root
+
+
+def mat_jewel(name='PilotJewel'):
+    m, new = C._new_material(name)
+    if not new:
+        return m
+    nb = C.NB(m.node_tree)
+    at = nb.n('ShaderNodeAttribute', attribute_type='OBJECT', attribute_name='heat')
+    bsdf = nb.n('ShaderNodeBsdfPrincipled', Roughness=0.08, IOR=1.55)
+    C.sock(bsdf, 'Base Color').default_value = (0.9, 0.35, 0.05, 1.0)
+    C.sock(bsdf, 'Transmission Weight').default_value = 0.6
+    C.sock(bsdf, 'Emission Color').default_value = (1.0, 0.30, 0.03, 1.0)
+    nb.t.links.new(nb.math('ADD', nb.math('MULTIPLY', nb.out(at, 'Factor'), 3.5), 0.02),
+                   C.sock(bsdf, 'Emission Strength'))
+    C._finish(nb, bsdf)
+    return m
+
+
+jw = C.lathe('LampJewel', [(0, 0.2), (0.36, 0.2), (0.36, 0.42), (0.27, 0.6), (0, 0.66)], 10, mat_jewel(),
+             sharp_angle=20)
+jw.parent = lamp_root
+jw['heat'] = 0.0
 # small engraved plate
 C.text('ConsolePlate', 'SR-1  SAMPLE ROASTER', 0.3, C.mat_paint('PlateText', (0.32, 0.32, 0.33), 0.45, 0.0),
        font=C.FONT_MONO, loc=console_point(-4.0, -11.9) + N_CON * 0.002, rot=(90 - TILT, 0, 0))
@@ -983,10 +1132,18 @@ def heat_at(f):
 burner_face['heat'] = 0.0
 C.bake_prop(burner_face, 'heat', heat_at)
 
+
+def lamp_at(f):
+    # pilot lamp comes on with ignition (incandescent warm-up, no flicker)
+    return C.smoothstep(C.remap(f, F_IGNITE - 0.5, F_IGNITE + 3))
+
+
+C.bake_prop(jw, 'heat', lamp_at)
+
 TAU = 6.0
 
 
-T_START, T_END = 146.0, 205.0
+T_START, T_END = 141.0, 205.0
 
 
 def temp_at(f):
@@ -1047,6 +1204,9 @@ bake_energy(bl, heat_at)
 # spill: the glow escaping through the cut-away onto the console / dial (setup A + B)
 sp = C.area_light('BurnerSpill', (0.5, -5.2, -8.4), DIAL_C, (6.0, 1.2), 1.0, color=WARM, spread_deg=120)
 bake_energy(sp, lambda f: heat_at(f) * (1.0 if f < F_CUT else 0.55))
+# light from the pilot lamp (warms the dial bezel and reflects in the dome glass)
+lampL = C.point_light('PilotLampLight', LAMP_C + N_CON * 0.75, 0.0, color=(1.0, 0.45, 0.12), radius=0.3)
+C.bake(lampL.data, 'energy', lambda f: 70.0 * lamp_at(f))
 # igniter spark: brief blue-white flash at the burner end
 spk = C.point_light('Spark', (4.9, BURNER_Y - 0.4, BURNER_Z + 0.7), 0.0, 9000, radius=0.05)
 C.bake(spk.data, 'energy', lambda f: 260.0 if f in F_SPARK else 0.0)
@@ -1065,10 +1225,14 @@ bake_energy(A_rim, on_A)
 A_rim2 = C.area_light('A_RimL', dial.location + N_CON * 1.5 + U_CON * -3 + Vector((-10, 0, 0)), dial.location,
                       (0.3, 7.0), 1.0, 7000, spread_deg=40)
 bake_energy(A_rim2, on_A)
+# long thin strip above the camera axis: a crisp streak travelling over the dome glass
+A_glint = C.area_light('A_Glint', dial.location + N_CON * 15 + U_CON * 10.5 + Vector((2.5, 0, 0)), dial.location,
+                       (18.0, 0.5), 0.05, 6500)
+bake_energy(A_glint, on_A)
 
 # ---- setup B (cut-away)
 BED = Vector((-0.3, 1.6, -3.4))
-B_key = C.area_light('B_Key', C.orbit(BED, 48, -108, 50), BED, (24.0, 14.0), 0.9, 5600, spread_deg=70)
+B_key = C.area_light('B_Key', C.orbit(BED, 45, -100, 70), BED, (16.0, 10.0), 0.6, 5600, spread_deg=60)
 bake_energy(B_key, on_B)
 B_in = C.area_light('B_Inner', C.orbit(BED, 30, -72, 28), BED + Vector((0, 1.0, 1.0)), (8.0, 5.0), 0.35, 6000,
                     spread_deg=60)
@@ -1081,11 +1245,19 @@ B_top = C.area_light('B_Top', (0, -4, 60), (0, 0, 0), (40.0, 30.0), 0.12, 6000, 
 bake_energy(B_top, on_B)
 B_kick = C.area_light('B_Console', DIAL_C + Vector((-14, -24, 8)), DIAL_C, (16.0, 10.0), 0.3, 5600, spread_deg=50)
 bake_energy(B_kick, on_B)
+# drum lamp behind the door's sight glass: cool side light raking along the cascade
+B_lamp = C.area_light('B_DrumLamp', (X1 - 0.3, -0.6, 2.8), (-3.0, 2.6, -2.0), (1.6, 1.6), 1.8, 6000, spread_deg=80)
+bake_energy(B_lamp, on_B)
+FLOOR_EXCL = bpy.data.collections.new('FloorOnly')
+FLOOR_EXCL.objects.link(bpy.data.objects['Floor'])
+for _L in (B_rimL, B_rimR, B_key, B_in):
+    _L.light_linking.receiver_collection = FLOOR_EXCL
+    FLOOR_EXCL.collection_objects[0].light_linking.link_state = 'EXCLUDE'
 # hot air rising in the gap behind the drum: warm light washing the jacket's inner wall, seen
 # glowing through the perforations of the drum's back wall
-hb = C.area_light('BackGapGlow', (0, 7.35, -5.2), (0, 7.35, 4.0), (10.0, 0.8), 1.0, color=C.kelvin(1600),
-                  spread_deg=40)
-hb.data.energy = 60.0
+hb = C.area_light('BackGapGlow', (0, 6.35, -3.6), (0, 8.2, 2.5), (10.0, 0.6), 1.0, color=C.kelvin(1600),
+                  spread_deg=70)
+hb.data.energy = 220.0
 bake_energy(hb, heat_at)
 
 # =============================================================================
@@ -1103,8 +1275,8 @@ def dial_pt(lx, ly, lz=0.0):
 
 def camA_pose(f):
     u = C.ease_in_out_sine(C.remap(f, 1, F_CUT - 1))
-    tgt = dial_pt(C.lerp(0.75, 0.15, u), C.lerp(1.45, 0.2, u), 0.05)
-    off = Vector(C.lerp((-3.8, -3.2, 9.5), (1.2, -1.6, 19.5), u))
+    tgt = dial_pt(C.lerp(1.25, 0.75, u), C.lerp(1.75, 0.55, u), 0.05)
+    off = Vector(C.lerp((-3.8, -3.2, 9.5), (1.4, -1.8, 22.0), u))
     cam = dial_pt(0, 0, 0) + R_CON * off.x + U_CON * off.y + N_CON * off.z + (tgt - dial.location)
     return cam, tgt
 
@@ -1118,7 +1290,7 @@ C.bake(camA.data.dof, 'aperture_fstop', lambda f: C.lerp(22.0, 16.0, C.smoothste
 # ---- setup B: wide on the cut-away, slow push-in to the cascading bed
 camB, tgtB, focB = C.camera_rig(loc=(30, -60, 20), target=(0, 0, -3), lens=65, fstop=8)
 camB.name = 'CamB_Drum'
-T0, T1 = Vector((0.6, 0.0, -4.6)), Vector((-0.6, 2.0, -2.4))
+T0, T1 = Vector((0.6, -1.0, -5.8)), Vector((-0.8, 1.6, -2.6))
 
 
 def camB_u(f):
@@ -1129,9 +1301,9 @@ def camB_u(f):
 def camB_pose(f):
     u = camB_u(f)
     tgt = T0.lerp(T1, u)
-    az = C.lerp(-66.0, -80.0, u)
-    el = C.lerp(20.0, 31.0, u)
-    dist = math.exp(C.lerp(math.log(100.0), math.log(31.0), u))
+    az = C.lerp(-66.0, -76.0, u)
+    el = C.lerp(19.0, 27.0, u)
+    dist = math.exp(C.lerp(math.log(122.0), math.log(43.0), u))
     return C.orbit(tgt, dist, az, el), tgt
 
 
