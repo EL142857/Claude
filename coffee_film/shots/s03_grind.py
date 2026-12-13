@@ -60,8 +60,85 @@ C.reset_scene()
 scene = C.setup_scene(FRAMES, args.quality, args.samples, args.res)
 WORLD = C.setup_world(strength=0.5)
 _env = [n for n in WORLD.node_tree.nodes if n.type == 'BACKGROUND' and n.inputs['Color'].is_linked][0]
-scene.cycles.max_bounces = 8
+SPP_FINAL = 11
+if args.quality == 'final' and args.samples is None:
+    # render budget: OIDN at 1080p is clean at 14 spp here (checked against 32)
+    # keyed per setup (constant) so any frame rendered alone gets its own count; the cut-away
+    # close-up (all metal, 8 lights) is the expensive one and denoises cleanly at 8
+    scene.cycles.adaptive_threshold = 0.06
+    for f_, n_ in ((1, SPP_FINAL), (61, 8), (141, SPP_FINAL)):
+        scene.cycles.samples = n_
+        scene.keyframe_insert('cycles.samples', frame=f_)
+    for fc in C.fcurves_of(scene):
+        if fc.data_path == 'cycles.samples':
+            for kp in fc.keyframe_points:
+                kp.interpolation = 'CONSTANT'
+# same studio panels as C.setup_world()'s default (az0, half-width, el_min, el_max, strength)
+_STUDIO_PANELS = [(0, 180, 72, 90, 0.55), (-130, 22, 8, 42, 1.1), (-50, 14, 5, 30, 0.35),
+                  (35, 3.0, -5, 55, 3.0), (145, 3.0, -5, 55, 3.0), (90, 30, -8, 4, 0.12)]
+
+
+def world_to_image(world, res=(2048, 1024)):
+    """Render budget: the procedural studio world (~80 math nodes) is evaluated for every
+    world hit and every world light sample, ~30% of the path-tracing time here.  Evaluate
+    the identical panel formula once in numpy into an equirect image and look that up
+    instead (the camera-ray backdrop branch is kept as is)."""
+    w, h = res
+    az = ((np.arange(w) + 0.5) / w - 0.5) * 360.0
+    el = ((np.arange(h) + 0.5) / h - 0.5) * 180.0
+    AZ, EL = np.meshgrid(az, el)
+
+    def smooth_falloff(d, edge, soft):            # == NB.maprange(d, edge, edge - soft, 0, 1) SMOOTHSTEP
+        t = np.clip((edge - d) / soft, 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+    total = np.full_like(AZ, 0.012)
+    for (a0, aw, e0, e1, st) in _STUDIO_PANELS:
+        d = np.abs(np.mod(AZ - a0 + 180.0, 360.0) - 180.0)
+        fa = smooth_falloff(d, aw, max(0.6, aw * 0.15))
+        ec, ew = (e0 + e1) / 2.0, (e1 - e0) / 2.0
+        fe = smooth_falloff(np.abs(EL - ec), ew, max(0.8, ew * 0.2))
+        total += fa * fe * st
+    px = np.ones((h, w, 4), dtype=np.float32)
+    px[..., 0], px[..., 1], px[..., 2] = total * 0.97, total * 0.99, total
+    img = bpy.data.images.new('S03StudioEnv', w, h, alpha=True, float_buffer=True)
+    img.colorspace_settings.name = 'Linear Rec.709'
+    img.pixels.foreach_set(px.ravel())
+    img.pack()
+    nt = world.node_tree
+    env = [n for n in nt.nodes if n.type == 'BACKGROUND' and n.inputs['Color'].is_linked][0]
+    for l in list(env.inputs['Color'].links):
+        nt.links.remove(l)
+    nb = C.NB(nt, clear=False)
+    tc = nb.n('ShaderNodeTexCoord')
+    nrm = nb.n('ShaderNodeVectorMath', operation='NORMALIZE')
+    nb.link(tc, 'Generated', nrm, 0)
+    sep = nb.n('ShaderNodeSeparateXYZ')
+    nb.link(nrm, 'Vector', sep, 'Vector')
+    u = nb.math('ADD', nb.math('MULTIPLY', nb.math('ARCTAN2', nb.out(sep, 'Y'), nb.out(sep, 'X')), 0.5 / math.pi), 0.5)
+    v = nb.math('ADD', nb.math('MULTIPLY', nb.math('ARCSINE', nb.out(sep, 'Z')), 1.0 / math.pi), 0.5)
+    uv = nb.n('ShaderNodeCombineXYZ')
+    nb.t.links.new(u, uv.inputs[0])
+    nb.t.links.new(v, uv.inputs[1])
+    it = nb.n('ShaderNodeTexImage', interpolation='Linear', extension='REPEAT')
+    it.image = img
+    nb.link(uv, 'Vector', it, 'Vector')
+    nb.link(it, 'Color', env, 'Color')
+    # drop the now-unused procedural panel nodes
+    used, stack = set(), [n for n in nt.nodes if n.type == 'OUTPUT_WORLD']
+    while stack:
+        n = stack.pop()
+        if n.name in used:
+            continue
+        used.add(n.name)
+        stack += [l.from_node for sk in n.inputs for l in sk.links]
+    for n in [n for n in nt.nodes if n.name not in used]:
+        nt.nodes.remove(n)
+
+
+world_to_image(scene.world)
+scene.cycles.max_bounces = 6
 scene.cycles.glossy_bounces = 3
+scene.cycles.diffuse_bounces = 1
 scene.cycles.transmission_bounces = 2
 scene.cycles.transparent_max_bounces = 8
 
@@ -118,7 +195,7 @@ M_BURR = C.mat_metal('S03BurrSteel', (0.60, 0.60, 0.62), 0.24, 'blasted', scale=
 M_BURR_FACE = C.mat_metal('S03BurrGround', (0.70, 0.70, 0.72), 0.16, 'turned', scale=2.5)
 M_HOUSING = C.mat_powdercoat('S03HousingPC', color=(0.018, 0.018, 0.02), rough=0.42)
 M_PLATE = C.mat_metal('S03Plate', (0.42, 0.42, 0.44), 0.38, 'blasted', scale=1.2)
-M_HOPPER = C.mat_metal('S03Hopper', (0.50, 0.51, 0.52), 0.40, 'blasted', scale=1.2)
+M_HOPPER = C.mat_metal('S03Hopper', (0.62, 0.63, 0.64), 0.40, 'blasted', scale=1.2)
 M_POLISH = C.mat_metal('S03Polished', (0.90, 0.90, 0.91), 0.06, 'turned', scale=3.0)
 M_CHUTE = C.mat_metal('S03Chute', (0.88, 0.88, 0.89), 0.08, 'brushed', aniso=0.5, scale=1.5)
 M_ANOD = C.mat_anodized('S03Anod', color=(0.035, 0.037, 0.042), rough=0.32)
@@ -1713,6 +1790,13 @@ for o in NOT_COL.collection_objects:
     o.light_linking.link_state = 'EXCLUDE'
 for L_ in (keyC, topC, rimCR, backC):
     L_.light_linking.receiver_collection = NOT_COL
+# thin strip above-behind the chute: a crisp line of light along the polished lip and walls
+lipC = C.area_light('LipC', CH_LIP + Vector((-1.0, 9.0, 7.0)), CH_LIP, (0.6, 10), 3.0, 7000)
+lipC.rotation_euler = (Vector(CH_LIP) - lipC.location).to_track_quat('-Z', 'X').to_euler()
+LIP_ONLY = bpy.data.collections.new('S03ChuteOnly')
+LIP_ONLY.objects.link(chute)
+lipC.light_linking.receiver_collection = LIP_ONLY
+bake_energy(lipC, on_C)
 
 # motion blur only for the spinning drive train, the bean and its fragments (the burr turns
 # 10 deg / frame: without blur the flutes strobe); handler-driven clouds and static parts: off
