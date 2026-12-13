@@ -51,7 +51,7 @@ No changes to `lib/common.py`, `lib/assets.py` or any other shared file, and no 
 | setup | frame | s/frame |
 |---|---|---|
 | A | 40, 50 | ≈ 22.5 |
-| B | 120 | ≈ 23 |
+| B | 86, 100, 120 | ≈ 23–24 (after the director's B pass) |
 | C | 190 | ≈ 19 |
 
 The first frame of a process also pays about 8 s of scene build (about 29 s total).
@@ -108,3 +108,53 @@ The reviewer rendered its own strided motion check and stills, and confirmed det
 - **Cut-away timing.** The cut-away is visible at the bottom of A from about f20, as a foreshadow.
 - **Discharge chamber.** In B, the floor of the discharge chamber is dark, so the swept grounds there read weakly.
 - **Basket floor.** The mound starts just above the basket floor (+0.006). No z-fighting was seen, but the basket's shader holes under the mound edge are not covered.
+
+## Director pass on setup B (f61–140 only)
+Setups A and C were approved at commit `2fe9252`. After this pass I re-rendered f40 and f190 at final quality: both match the approved renders exactly (maximum pixel difference 0).
+
+Every B change is confined to B in one of three ways:
+- **B-only duplicate objects.** They render only in f61–140, and the originals are hidden for those frames.
+- **B-only lights.** Their energy and `hide_render` are keyed at the f61 and f141 cuts.
+- **Keyed render settings.** World strength drops to 0.10 in B. Glossy bounces drop to 2 and samples to 7 in B.
+
+The random number streams for A and C are untouched.
+
+**1. Section faces**
+- B uses its own cut-away copies of the housing, lid, plates and ring burr with a wider wedge (−160…−40°). The right section plane, and with it the crush point, is unchanged.
+- The cut faces are now thin bands at the frame edges.
+- Two new materials replace the flat orange:
+  - The ring burr's sections use a burnt orange about 2 stops darker, with fine lathe-facing rings (bump) and a thin clearcoat.
+  - The housing sections are one stop darker again, so the toothed ring-burr profile is the band that reads.
+- The camera reframes so the burr pair fills the frame. It pushes in from dist 21 to 17.5 and orbits +7° after the crush.
+
+**2. Burr steel**
+- B uses its own inner burr mesh: 2160×520 grid, sharp edges above 30°.
+- Material: finely ground steel, roughness 0.2, anisotropy 0.35 along the flute helix (a per-vertex `helix_t` tangent), and only a faint bump.
+- World reflections are cut (world 0.10 in B).
+- Two long, thin light-linked strips put a specular line on each crest, so the highlights travel as the burr turns.
+
+**3. Powder**
+- On the open burr face only about 6% of the grains are kept.
+- The grains are dense in the slits at both section planes (within 4.5° of each plane) and in the exit curtain.
+- The exit curtain now falls as a narrow band just outside the gap bottom, with little sideways drift and a short life.
+- Two grazing rim lights, linked to the grains only, separate them from the steel.
+
+**4. Crush**
+- The timing is unchanged: the crush is at f86 and all events are identical.
+- The bean's key light now comes from the front and is stronger (4.5); its rim light comes from above. Both lights follow the bean, so it stays lit until it breaks, and the fragments read at f88–92.
+
+**Review.** A fresh reviewer checked B only. I fixed its majors:
+- Too much powder on the burr face.
+- The burr mesh was too coarse and its bump too strong.
+- The bean light was too weak and came from behind the section plane.
+- The section texture could not be seen.
+- The start of B was framed too wide.
+
+I did not follow its suggestion to narrow the wedge. A narrower wedge would make the section faces larger in frame, not smaller.
+
+**Files:** `final_f0086.jpg`, `final_f0100.jpg`, `final_f0120.jpg` (final quality), `motion_B.jpg` (f61–136, every 5 frames), and updated `stills_f0090.jpg` and `stills_f0120.jpg`.
+
+**Known issues left in B:**
+- The collar's tick band still shows as a dark strip along the top edge of the close-up.
+- The flute flanks are true helicoids, so their reflections still bend.
+- The fine-tooth band reads as busy texture rather than individual teeth.

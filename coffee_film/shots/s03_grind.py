@@ -1297,9 +1297,9 @@ PB_K = _r.uniform(0.35, 0.8, N_PB)
 PB_VD = _r.uniform(0.03, 0.08, N_PB)
 PB_W = _r.uniform(0.05, 0.55, N_PB)
 PB_SIZE = np.clip(_r.lognormal(math.log(0.0068), 0.4, N_PB), 0.0035, 0.025)
-PB_VR = _r.uniform(0.02, 0.08, N_PB)
-PB_K2 = _r.uniform(0.15, 0.45, N_PB)
-PB_LIFE = _r.uniform(6.0, 28.0, N_PB)
+PB_VR = _r.uniform(0.01, 0.03, N_PB)
+PB_K2 = _r.uniform(0.04, 0.12, N_PB)
+PB_LIFE = _r.uniform(4.0, 9.0, N_PB)
 PB_SPIN = _r.uniform(0, 2 * math.pi, N_PB)
 PB_VAR = _r.integers(0, 5, N_PB)
 PB_SPRAY = np.zeros(N_PB)
@@ -1341,7 +1341,7 @@ def powderB_pos(f):
     t2 = np.maximum(tau - t_exit, 0)
     phi_e = phi_np(PB_TS + t_exit)
     th2 = PB_TH + PB_K * (phi_e - phi_s) + PB_K2 * (phi_np(f) - phi_e)
-    r2 = np.minimum(r_core(0.0) + gap(0.0) + PB_VR * t2, 3.28)
+    r2 = np.minimum(r_core(0.0) + gap(0.0) + PB_VR * t2, 2.95)
     z2 = np.maximum(-0.5 * G_F * t2 * t2, Z_FLOOR - 0.0) + PB_SIZE * 0.6
     th = np.where(in_gap, th, th2)
     r = np.where(in_gap, r, r2)
@@ -1369,7 +1369,7 @@ def update_powderB(f):
     # section planes (where the teeth meet the ring) and in the exit curtain below the gap
     edge = np.minimum(np.abs(th - CUT0_B), np.abs(th - CUT1_B))
     in_gap = P[:, 2] > 0.03
-    vis &= (~in_gap) | (edge < 9.0) | (PB_KEEP < 0.30)
+    vis &= (~in_gap) | (edge < 4.5) | (PB_KEEP < 0.06)
     P, V = P[vis], (P - P0)[vis]
     rot, scl = streak_rot_scale(V, PB_SIZE[vis], PB_SPIN[vis], 5.0)
     set_cloud(CLOUD_B, P, rot, scl, PB_VAR[vis])
@@ -1688,7 +1688,7 @@ def camB_pose(f):
     tgt = tgt0.lerp(tgt1, u) + Vector((0, 0, -0.35 * C.ease_in_out_sine(u2)))
     az = math.radians(C.lerp(-98.0, -104.0, u) + 7.0 * C.ease_in_out_sine(u2))
     el = math.radians(C.lerp(15.0, 17.0, u))
-    dist = math.exp(C.lerp(math.log(25.0), math.log(17.5), u)) * (1.0 + 0.04 * u2)
+    dist = math.exp(C.lerp(math.log(21.0), math.log(17.5), u)) * (1.0 + 0.04 * u2)
     cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
     return cam, tgt
 
@@ -1807,8 +1807,8 @@ BEAN_B = bpy.data.collections.new('S03BeanFrags')
 BEAN_B.objects.link(bean)
 for fr in FRAGS:
     BEAN_B.objects.link(fr['obj'])
-beanKeyB = C.area_light('BeanKeyB', CRUSH + C.orbit((0, 0, 0), 14, -140, 40), CRUSH, (2.5, 2.5), 1.6, 5600)
-beanRimB = C.area_light('BeanRimB', CRUSH + C.orbit((0, 0, 0), 14, 60, 40), CRUSH, (2, 5), 2.5, 7000)
+beanKeyB = C.area_light('BeanKeyB', CRUSH + C.orbit((0, 0, 0), 14, -95, 32), CRUSH, (3.0, 3.0), 4.5, 5600)
+beanRimB = C.area_light('BeanRimB', CRUSH + C.orbit((0, 0, 0), 14, -60, 65), CRUSH, (2, 5), 3.5, 7000)
 for L_ in (beanKeyB, beanRimB):
     L_.light_linking.receiver_collection = BEAN_B
     bake_energy(L_, on_B)
@@ -1819,7 +1819,7 @@ def bean_light_target(f):
     return Vector(P_land).lerp(CRUSH, C.smoothstep(C.remap(f, F_LAND + 4, F_SH)))
 
 
-for L_, az_, el_ in ((beanKeyB, -140, 40), (beanRimB, 60, 40)):
+for L_, az_, el_ in ((beanKeyB, -95, 32), (beanRimB, -60, 65)):
     C.bake_loc(L_, lambda f, az_=az_, el_=el_: bean_light_target(f) + C.orbit((0, 0, 0), 14, az_, el_), F_AB, F_BC)
     C.bake(L_, 'rotation_euler', lambda f, az_=az_, el_=el_: (-C.orbit((0, 0, 0), 14, az_, el_)).to_track_quat(
         '-Z', 'Y').to_euler(), F_AB, F_BC)
@@ -1884,17 +1884,17 @@ def mat_section_b(name='S03SectionB'):
     nb = C.NB(m.node_tree)
     tc = nb.n('ShaderNodeTexCoord')
     w1 = nb.n('ShaderNodeTexWave', wave_type='RINGS', rings_direction='SPHERICAL', wave_profile='SIN',
-              Scale=55.0, Distortion=0.3, Detail=1.0)
+              Scale=16.0, Distortion=0.15, Detail=1.0)
     nb.link(tc, 'Object', w1, 'Vector')
     w2 = nb.n('ShaderNodeTexNoise', Scale=60.0, Detail=2.0)
     nb.link(tc, 'Object', w2, 'Vector')
     h = nb.math('ADD', nb.math('MULTIPLY', nb.out(w1, 'Factor'), 0.8), nb.math('MULTIPLY', nb.out(w2, 'Factor'), 0.2))
-    col = nb.mix_rgb(nb.out(w2, 'Factor'), (0.17, 0.055, 0.010), (0.23, 0.078, 0.016))
+    col = nb.mix_rgb(nb.out(w1, 'Factor'), (0.15, 0.048, 0.009), (0.24, 0.082, 0.017))
     bsdf = nb.n('ShaderNodeBsdfPrincipled', Roughness=0.42)
     nb.t.links.new(col, C.sock(bsdf, 'Base Color'))
     C.sock(bsdf, 'Coat Weight').default_value = 0.35
     C.sock(bsdf, 'Coat Roughness').default_value = 0.12
-    nb.t.links.new(C._bump(nb, h, 0.18, 0.004), C.sock(bsdf, 'Normal'))
+    nb.t.links.new(C._bump(nb, h, 0.45, 0.004), C.sock(bsdf, 'Normal'))
     C._finish(nb, bsdf)
     return m
 
@@ -1916,10 +1916,10 @@ def mat_burr_ground(name='S03BurrGroundB'):
     nb.link(mp, 'Vector', nz, 'Vector')
     bsdf = nb.n('ShaderNodeBsdfPrincipled', Metallic=1.0)
     C.sock(bsdf, 'Base Color').default_value = (0.66, 0.665, 0.68, 1.0)
-    nb.t.links.new(nb.maprange(nb.out(nz, 'Factor'), 0.3, 0.7, 0.17, 0.23, interp='LINEAR'), C.sock(bsdf, 'Roughness'))
-    C.sock(bsdf, 'Anisotropic').default_value = 0.6
+    C.sock(bsdf, 'Roughness').default_value = 0.2
+    C.sock(bsdf, 'Anisotropic').default_value = 0.35
     nb.link(vt, 'Vector', bsdf, 'Tangent')
-    nb.t.links.new(C._bump(nb, nb.out(nz, 'Factor'), 0.04, 0.003), C.sock(bsdf, 'Normal'))
+    nb.t.links.new(C._bump(nb, nb.out(nz, 'Factor'), 0.005, 0.002), C.sock(bsdf, 'Normal'))
     C._finish(nb, bsdf)
     return m
 
@@ -1929,13 +1929,13 @@ M_BURR_B = mat_burr_ground()
 
 
 def build_inner_burr_b():
-    nth, nz = 2880, 200
+    nth, nz = 2160, 520
     th_ = np.linspace(0, 2 * math.pi, nth, endpoint=False)
     zz_ = np.linspace(ZB0, ZB1, nz)
     TH_, ZZ_ = np.meshgrid(th_, zz_)
     R_ = r_core(ZZ_) + h_inner(TH_, ZZ_)
     V_ = np.stack([R_ * np.cos(TH_), R_ * np.sin(TH_), ZZ_], -1).reshape(-1, 3)
-    ob = mesh_np('InnerBurrB', V_, grid_quads(nz, nth, wrap_c=True), mats=[M_BURR_B], smooth_angle=18)
+    ob = mesh_np('InnerBurrB', V_, grid_quads(nz, nth, wrap_c=True), mats=[M_BURR_B], smooth_angle=30)
     # helix tangent (flute direction) per vertex, object space
     dth = 2 * math.pi * K_FL / N_FL
     dr = -0.41
@@ -1953,14 +1953,19 @@ ring_burr_b = build_ring_burr(CUT0_B, CUT1_B, 'RingBurrB', [M_BURR_B, M_SEC_B])
 _rbt = np.zeros((len(ring_burr_b.data.vertices), 3), np.float32)
 _rbt[:, 2] = 1.0
 ring_burr_b.data.attributes.new('helix_t', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', _rbt.ravel())
-housing_b = cut_lathe('HousingB', PROF_HOUSING, M_HOUSING, c0=CUT0_B, c1=CUT1_B, cap=M_SEC_B)
+M_SEC_B2 = mat_section_b('S03SectionBDark')
+_ramp = [n for n in M_SEC_B2.node_tree.nodes if n.type == 'MIX']
+for n in _ramp:
+    C.sock(n, 'A').default_value = (0.075, 0.024, 0.005, 1.0)
+    C.sock(n, 'B').default_value = (0.12, 0.041, 0.009, 1.0)
+housing_b = cut_lathe('HousingB', PROF_HOUSING, M_HOUSING, c0=CUT0_B, c1=CUT1_B, cap=M_SEC_B2)
 _bo = housing_b.modifiers.new('Outlet', 'BOOLEAN')
 _bo.operation = 'DIFFERENCE'
 _bo.object = out_cut
 _bo.solver = 'EXACT'
-lid_b = cut_lathe('LidB', PROF_LID, M_HOUSING, c0=CUT0_B, c1=CUT1_B, cap=M_SEC_B)
-floor_b = cut_lathe('FloorPlateB', PROF_FLOOR, M_PLATE, c0=CUT0_B, c1=CUT1_B, cap=M_SEC_B)
-bottom_b = cut_lathe('BottomPlateB', PROF_BOTTOM, M_HOUSING, c0=CUT0_B, c1=CUT1_B, cap=M_SEC_B)
+lid_b = cut_lathe('LidB', PROF_LID, M_HOUSING, c0=CUT0_B, c1=CUT1_B, cap=M_SEC_B2)
+floor_b = cut_lathe('FloorPlateB', PROF_FLOOR, M_PLATE, c0=CUT0_B, c1=CUT1_B, cap=M_SEC_B2)
+bottom_b = cut_lathe('BottomPlateB', PROF_BOTTOM, M_HOUSING, c0=CUT0_B, c1=CUT1_B, cap=M_SEC_B2)
 B_COPIES = [inner_burr_b, ring_burr_b, housing_b, lid_b, floor_b, bottom_b]
 B_ORIGINALS = [inner_burr, ring_burr, housing, lid, floor, bottom, idx]
 # fasteners that would float inside the wider B wedge
