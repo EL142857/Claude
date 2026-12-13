@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From bean to cup</title>
+<meta name="claude:search" content="A 57-second CG short film that follows a single coffee bean through a series of precision machines — sorting, roasting, grinding, tamping, extraction — until it becomes a cup of espresso. The page plays the film and shows a strip of stills from each of the six stages, with the technical notes on how it was made in Blender.">
+<link rel="artifact-thumbnail" href="thumb.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=Noto+Sans+SC:wght@300;500&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#14100d;--ink:#efe6dc;--mute:#a39486;--crema:#c9a27c;--hot:#e2622b;--line:#2c241e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Archivo","Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,4vw,40px)}
+header{padding:clamp(28px,6vw,64px) 0 20px}
+h1{font-size:clamp(34px,6vw,52px);line-height:1.05;margin:0;font-weight:800;font-stretch:118%}
+h1 span{display:block;font:300 clamp(18px,2.6vw,24px)/1.3 "Noto Sans SC",sans-serif;color:var(--crema);margin-top:10px;font-stretch:100%}
+.film{background:#000;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.film .wrap{padding:0}
+video{display:block;width:100%;aspect-ratio:16/9;background:#000}
+.meta{display:flex;flex-wrap:wrap;gap:8px 28px;padding:18px 0 0;color:var(--mute);font-size:15px}
+.meta b{color:var(--ink);font-weight:600}
+h2{font-size:clamp(24px,3.4vw,32px);line-height:1.1;margin:56px 0 18px;font-weight:700;font-stretch:112%}
+.strip{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:12px}
+.strip figure{flex:0 0 min(78%,380px);margin:0;scroll-snap-align:start}
+.strip img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:4px;background:#000}
+.strip figcaption{padding:10px 2px 0;font-size:15px}
+.strip figcaption b{color:var(--hot);font-weight:700;margin-right:8px}
+.strip figcaption small{display:block;color:var(--mute);font-size:14px}
+.nav{display:flex;gap:10px;margin-top:6px}
+.nav button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:18px;cursor:pointer}
+.nav button:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:28px;margin-bottom:72px}
+.notes div{border-top:3px solid var(--crema);padding-top:14px}
+.notes strong{display:block;font-size:clamp(26px,3.6vw,36px);line-height:1.1;font-weight:800;font-stretch:115%}
+.notes p{margin:6px 0 0;color:var(--mute);font-size:15px}
+footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--mute);font-size:14px}
+@media (prefers-reduced-motion:reduce){.strip{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <h1>From bean to cup<span>一粒咖啡豆，穿过六台精密机器，成为一杯意式浓缩</span></h1>
+</header>
+
+<section class="film">
+  <div class="wrap">
+    <video id="v" src="film.mp4" poster="poster.jpg" controls playsinline preload="metadata"></video>
+  </div>
+</section>
+
+<div class="wrap">
+  <div class="meta"><span><b>57 秒</b> · 24 fps</span><span><b>1920 × 1080</b></span><span>Blender · Cycles 渲染</span><span>音乐与音效全部程序合成</span></div>
+
+  <h2>六个工序</h2>
+  <div class="strip" id="strip"></div>
+  <div class="nav"><button id="prev" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button></div>
+
+  <h2>怎么做出来的</h2>
+  <div class="notes">
+    <div><strong>1,368 帧</strong><p>每一帧都由 Cycles 路径追踪渲染，OIDN 降噪；六个镜头分散在多台云端机器上并行渲染。</p></div>
+    <div><strong>全程序建模</strong><p>选豆器、滚筒烘焙机、锥形磨盘、压粉器、冲煮头和杯子都由 Python 脚本在 Blender 里生成，没有使用外部模型。</p></div>
+    <div><strong>声音逐帧对齐</strong><p>每个镜头导出机械事件的时间点（咔嗒、电机、研磨、萃取），音效与配乐据此合成，与画面精确同步。</p></div>
+  </div>
+</div>
+
+<footer><div class="wrap">From bean to cup · 下面的完整高码率母版保存在项目仓库的 coffee_film/output/ 目录。</div></footer>
+
+<script>
+{
+  const stages = [
+    ['01', '生豆 Origin', '一粒阿拉比卡生豆躺在机械光圈上，光圈张开，豆子落入黑暗', 's01.jpg'],
+    ['02', '烘焙 Roast', '剖开的不锈钢滚筒里，豆子翻滚着由绿转棕，迎来一爆', 's02.jpg'],
+    ['03', '研磨 Grind', '锥形钢磨盘把豆子碾成 300 微米的粉，落进粉碗', 's03.jpg'],
+    ['04', '压粉 Tamp', '58 毫米压粉器以 15 公斤力压实 18 克粉饼', 's04.jpg'],
+    ['05', '萃取 Extract', '9 bar、93 °C，琥珀色的咖啡从无底手柄下汇成一线', 's05.jpg'],
+    ['06', '成杯 Serve', '双层玻璃杯里的浓缩，虎斑纹油脂，几粒熟豆散在杯旁', 's06.jpg']
+  ];
+  const strip = document.getElementById('strip');
+  strip.innerHTML = stages.map(([n, t, d, img]) =>
+    `<figure><img src="${img}" alt="${t}" loading="lazy"><figcaption><b>${n}</b>${t}<small>${d}</small></figcaption></figure>`).join('');
+  const step = dir => {
+    const w = strip.querySelector('figure').getBoundingClientRect().width + 14;
+    strip.scrollBy({left: dir * w, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'});
+  };
+  document.getElementById('prev').addEventListener('click', () => step(-1));
+  document.getElementById('next').addEventListener('click', () => step(1));
+  strip.tabIndex = 0;
+  strip.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  });
+}
+</script>
+</body>
+</html>
