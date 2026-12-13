@@ -71,7 +71,9 @@ scene.cycles.transparent_max_bounces = 8
 F_AB, F_BC = 61, 141          # camera cuts
 F_CLICK = (22, 32)            # collar detent clicks
 F_MOT0, F_MOT1 = 66, 104      # motor spin-up (servo ramp)
-W_MAX = math.radians(13.0)    # burr rad / frame at full speed (0.87 rev/s, slow-motion look)
+F_SH = 86                     # the bean jams against the ring burr and shatters
+W_MAX = math.radians(4.0)     # burr rad / frame at full speed (0.27 rev/s: a high-speed-camera look,
+                              # slow enough that the 10 deg fine-tooth pitch never strobes)
 GEAR_RATIO = 40.0 / 12.0
 G_SLOW = 981.0 * 0.36 ** 2    # slow motion for the bean in setups A / B (cm/s^2)
 G_C = 981.0 * 0.5 ** 2        # grounds stream in setup C (cm/s^2)
@@ -90,7 +92,9 @@ def np_ss(e0, e1, x):
 
 def burr_omega(f):
     """rad / frame (servo-like S ramp)."""
-    return W_MAX * C.smootherstep(C.remap(f, F_MOT0, F_MOT1))
+    w = W_MAX * C.smootherstep(C.remap(f, F_MOT0, F_MOT1))
+    # the motor labours for a moment while the bean jams and cracks
+    return w * (1.0 - 0.55 * math.exp(-((f - (F_SH + 0.5)) / 2.6) ** 2))
 
 
 _PHI = [0.0]
@@ -125,9 +129,32 @@ M_SCREW = C.mat_metal('S03ScrewBlack', (0.06, 0.062, 0.066), 0.28, 'turned', sca
 M_SHAFT = C.mat_turned_steel('S03Shaft', scale=4.0, rough=0.12)
 M_GEAR = C.mat_metal('S03Gear', (0.74, 0.74, 0.76), 0.2, 'turned', scale=2.0)
 M_PINION = C.mat_brass('S03Pinion', rough=0.22)
-M_POWDER = C.mat_powdercoat('S03Powder', color=(0.014, 0.014, 0.016), rough=0.5)
+M_POWDER = C.mat_powdercoat('S03Powder', color=(0.010, 0.010, 0.011), rough=0.75)
 M_RUBBER = C.mat_rubber('S03Rubber')
-M_GROUNDS = C.mat_grounds('S03Grounds')
+
+
+def mat_grounds_dark(name='S03Grounds'):
+    """Freshly ground medium-dark roast (darker than C.mat_grounds), per-instance tone variation."""
+    m, new = C._new_material(name)
+    if not new:
+        return m
+    nb = C.NB(m.node_tree)
+    tc = nb.n('ShaderNodeTexCoord')
+    oi = nb.n('ShaderNodeObjectInfo')
+    nz = nb.n('ShaderNodeTexNoise', Scale=30.0, Detail=4.0)
+    nb.link(tc, 'Object', nz, 'Vector')
+    f = nb.math('ADD', nb.math('MULTIPLY', nb.out(nz, 'Factor'), 0.5), nb.math('MULTIPLY', nb.out(oi, 'Random'), 0.5))
+    col = nb.ramp(f, [(0.2, (0.028, 0.013, 0.006)), (0.6, (0.075, 0.036, 0.016)), (0.95, (0.15, 0.078, 0.036))])
+    vo = nb.n('ShaderNodeTexVoronoi', Scale=60.0)
+    nb.link(tc, 'Object', vo, 'Vector')
+    bsdf = nb.n('ShaderNodeBsdfPrincipled', Roughness=0.62)
+    nb.t.links.new(col, C.sock(bsdf, 'Base Color'))
+    nb.t.links.new(C._bump(nb, nb.out(vo, 'Distance'), 0.5, 0.02), C.sock(bsdf, 'Normal'))
+    C._finish(nb, bsdf)
+    return m
+
+
+M_GROUNDS = mat_grounds_dark()
 
 
 def mat_bean_interior(name='S03BeanInside'):
@@ -141,7 +168,7 @@ def mat_bean_interior(name='S03BeanInside'):
     nb.link(tc, 'Object', vo, 'Vector')
     nz = nb.n('ShaderNodeTexNoise', Scale=14.0, Detail=3.0)
     nb.link(tc, 'Object', nz, 'Vector')
-    col = nb.ramp(nb.out(nz, 'Factor'), [(0.3, (0.16, 0.075, 0.03)), (0.7, (0.30, 0.15, 0.065))])
+    col = nb.ramp(nb.out(nz, 'Factor'), [(0.3, (0.085, 0.038, 0.015)), (0.7, (0.17, 0.083, 0.036))])
     bsdf = nb.n('ShaderNodeBsdfPrincipled', Roughness=0.75)
     nb.t.links.new(col, C.sock(bsdf, 'Base Color'))
     nb.t.links.new(C._bump(nb, nb.out(vo, 'Distance'), 0.5, 0.01), C.sock(bsdf, 'Normal'))
@@ -283,8 +310,7 @@ def tooth_saw(u, rise=0.70, land=0.78, drop=0.83):
 def flute_prof(u):
     """Feeder flute: thick blade -- 0 for u<0.45, ramp to 1 at 0.78, land, steep face at 0.9."""
     u = np.mod(u, 1.0)
-    h = np.clip((u - 0.45) / 0.33, 0.0, 1.0)
-    h = h * h * (3 - 2 * h)
+    h = np.clip((u - 0.45) / 0.33, 0.0, 1.0)      # ground flat flank
     h = np.where(u > 0.86, 1.0 - np.clip((u - 0.86) / 0.04, 0, 1), h)
     return h
 
@@ -331,7 +357,7 @@ zz = np.linspace(ZB0, ZB1, NZ_IN)
 TH, ZZ = np.meshgrid(th, zz)
 RR = r_core(ZZ) + h_inner(TH, ZZ)
 V = np.stack([RR * np.cos(TH), RR * np.sin(TH), ZZ], -1).reshape(-1, 3)
-inner_burr = mesh_np('InnerBurr', V, grid_quads(NZ_IN, NTH_IN, wrap_c=True), mats=[M_BURR], smooth_angle=50)
+inner_burr = mesh_np('InnerBurr', V, grid_quads(NZ_IN, NTH_IN, wrap_c=True), mats=[M_BURR], smooth_angle=24)
 inner_burr.parent = SPIN
 # crown + nut on top, carrier below (turned, rotating)
 crown = C.lathe('BurrCrown', C.round_corners([(r_core(ZB1), ZB1), (1.05, ZB1 + 0.06), (0.78, ZB1 + 0.10),
@@ -379,7 +405,7 @@ def build_ring_burr():
     cap1 = [i * nth + nth - 1 for i in range(nz)][::-1] + [iob + nth - 1, iot + nth - 1]
     polys = [cap0, cap1[::-1][::-1]]
     pm = np.concatenate([np.zeros(len(Q), np.int32), np.ones(2, np.int32)])
-    ob_ = mesh_np('RingBurr', V, Q, polys, mats=[M_BURR, M_SEC], poly_mat=pm, smooth_angle=50)
+    ob_ = mesh_np('RingBurr', V, Q, polys, mats=[M_BURR, M_SEC], poly_mat=pm, smooth_angle=24)
     # make normals consistent
     bm = bmesh.new()
     bm.from_mesh(ob_.data)
@@ -826,7 +852,6 @@ print(f'[s03] hopper: throat at f{F_THROAT}, contacts {[(f, round(x, 1)) for f, 
 # ---- setup B: drop onto the burr, ride a feeder pocket into the ring burr ----
 POCKET_U = 0.22
 Z_REST, Z_WEDGE = 2.95, 1.62
-F_SH = 86                 # crush frame
 
 
 def pocket_theta_b(z, k=0):
@@ -846,7 +871,7 @@ def wedge_z(f):
 
 
 # burr phase offset: pocket 0 centre sits CUT_LEAD deg before the right section plane at the crush
-CUT_LEAD = 7.0
+CUT_LEAD = 11.0
 PHI0 = math.radians(CUT1 - CUT_LEAD) - burr_angle(F_SH) - pocket_theta_b(Z_WEDGE)
 
 
@@ -987,6 +1012,8 @@ print(f'[s03] {len(FRAGS)} fragments, sizes {[round(fr["size"], 2) for fr in FRA
 P_SH, R_SH = bean_pose(F_SH)
 _rng = random.Random(303)
 _sizes = sorted(fr['size'] for fr in FRAGS)
+G_FR = G_SLOW / (C.FPS ** 2)    # cm / frame^2
+_wedge = sorted([fr for fr in FRAGS], key=lambda fr: fr['size'])
 for i, fr in enumerate(FRAGS):
     p0 = P_SH + R_SH @ fr['cen']
     fr['p0'] = p0
@@ -998,31 +1025,51 @@ for i, fr in enumerate(FRAGS):
     fr['w'] = _rng.uniform(0.3, 0.7)
     fr['zend'] = _rng.uniform(0.35, 1.0)
     fr['spin_ax'] = np.array([_rng.uniform(-1, 1) for _ in range(3)])
-    fr['spin'] = _rng.uniform(0.08, 0.25) * _rng.choice((-1, 1))
-    chip = fr['size'] <= _sizes[min(4, len(_sizes) - 1)] and fr['th0'] < math.radians(CUT1)
-    fr['hop'] = _rng.uniform(14.0, 26.0) if chip else 0.0     # cm/s upward pop
-    fr['out'] = _rng.uniform(4.0, 9.0) if chip else 0.0        # cm/s outward
-G_FR = G_SLOW / (C.FPS ** 2)    # cm / frame^2
+    fr['spin'] = _rng.uniform(0.06, 0.2) * _rng.choice((-1, 1))
+    fr['chip'] = False
+# chips: the smaller pieces still in front of the section plane spring out of the jam
+_cands = [fr for fr in sorted(FRAGS, key=lambda fr: fr['size']) if fr['th0'] < math.radians(CUT1) - 0.03]
+for fr in _cands[:6]:
+    th = fr['th0']
+    t_ = np.array([-math.sin(th), math.cos(th), 0.0])
+    r_ = np.array([math.cos(th), math.sin(th), 0.0])
+    d = -t_ * _rng.uniform(0.4, 0.9) + r_ * _rng.uniform(0.3, 0.8) + EZ * _rng.uniform(0.7, 1.1)
+    v = d / np.linalg.norm(d) * _rng.uniform(17.0, 28.0) / C.FPS
+    fr['chip'] = True
+    fr['v'] = v
+    fr['tfl'] = 2.0 * v[2] / G_FR
+    fr['spin'] = _rng.uniform(0.25, 0.45) * _rng.choice((-1, 1))
+    land = fr['p0'] + v * fr['tfl']
+    fr['land'] = land
 
 
 def frag_state(fr, f):
     tau = f - F_SH
-    dphi = burr_angle(f) - burr_angle(F_SH)
-    # first frames: the pieces keep the bean's pocket velocity, then lag behind the burr (k < 1)
-    kk = 1.0 + (fr['k'] - 1.0) * C.smoothstep(tau / 5.0)
-    th = fr['th0'] + kk * dphi
-    hop_v = fr['hop'] / C.FPS
-    hop = max(0.0, hop_v * tau - 0.5 * G_FR * tau * tau) if fr['hop'] else 0.0
-    z = fr['z0'] - fr['vd'] * max(0.0, tau - 2.0) + hop
+    if fr['chip'] and tau < fr['tfl']:
+        P = fr['p0'] + fr['v'] * tau + np.array([0, 0, -0.5 * G_FR * tau * tau])
+        R = rot_axis(fr['spin_ax'], fr['spin'] * tau) @ R_SH
+        return P, R, 1.0
+    if fr['chip']:
+        t0 = fr['tfl']
+        ps = fr['land']
+    else:
+        t0 = 0.0
+        ps = fr['p0']
+    tg = tau - t0
+    th_s, r_s, z_s = math.atan2(ps[1], ps[0]), math.hypot(ps[0], ps[1]), ps[2]
+    dphi = burr_angle(f) - burr_angle(F_SH + t0)
+    kk = 0.15 + (fr['k'] - 0.15) * C.smoothstep(tg / 10.0)
+    th = th_s + kk * dphi
+    z = z_s - fr['vd'] * max(0.0, tg - 1.0)
     z_g = max(z, fr['zend'] - 0.05)
     r_target = float(r_core(z_g) + (h_inner_max(z_g) + gap(z_g)) * fr['w'])
-    r = fr['r0'] + (r_target - fr['r0']) * C.smoothstep(tau / 6.0) + fr['out'] / C.FPS * min(tau, 6.0) * (hop > 0)
-    s = (z - fr['zend']) / max(0.2, fr['z0'] - fr['zend'])
-    s = max(0.0, min(1.0, s)) ** 0.6
-    s = min(s, 1.0)
-    R = rot_axis([0, 0, 1], th - fr['th0']) @ rot_axis(fr['spin_ax'], fr['spin'] * tau) @ R_SH
+    r = r_s + (r_target - r_s) * C.smoothstep(tg / 6.0)
+    zs0 = fr['z0'] if not fr['chip'] else z_s
+    sc = (z - fr['zend']) / max(0.2, zs0 - fr['zend'])
+    sc = max(0.0, min(1.0, sc)) ** 0.6
+    R = rot_axis([0, 0, 1], th - th_s) @ rot_axis(fr['spin_ax'], fr['spin'] * tau) @ R_SH
     P = np.array([r * math.cos(th), r * math.sin(th), z])
-    return P, R, s
+    return P, R, sc
 
 
 for fr in FRAGS:
@@ -1031,8 +1078,8 @@ for fr in FRAGS:
     def mfn(f, fr=fr):
         if f < F_SH:
             return to_matrix(fr['p0'], R_SH)
-        P, R, s = frag_state(fr, f)
-        return to_matrix(P, R, max(s, 1e-3))
+        P, R, s_ = frag_state(fr, f)
+        return to_matrix(P, R, max(s_, 1e-3))
 
     C.bake_matrix(ob, mfn, F_SH - 1, F_BC)
     C.hide_between(ob, lambda f, fr=fr: F_SH <= f < F_BC and frag_state(fr, f)[2] > 0.04)
@@ -1149,21 +1196,32 @@ def set_cloud(ob, P, rot, scl, var):
 
 
 # ---- B: powder inside the burr gap -> discharge ring ----
-N_PB = 30000
+N_PB = 120000
 _r = np.random.default_rng(5)
-nb_burst = int(N_PB * 0.3)
+nb_burst = int(N_PB * 0.12)
 PB_TS = np.concatenate([F_SH + _r.exponential(5.0, nb_burst), _r.uniform(F_SH + 4, F_BC + 2, N_PB - nb_burst)])
 PB_TH = np.concatenate([math.radians(CUT1) + _r.normal(0, 0.10, nb_burst), _r.uniform(0, 2 * math.pi, N_PB - nb_burst)])
-PB_Z = np.concatenate([_r.normal(Z_WEDGE, 0.18, nb_burst), _r.uniform(0.5, 2.0, N_PB - nb_burst)]).clip(0.2, 2.2)
+PB_Z = np.concatenate([_r.normal(Z_WEDGE, 0.18, nb_burst), 0.12 + 1.45 * _r.uniform(0, 1, N_PB - nb_burst) ** 1.6]).clip(0.1, 2.2)
 PB_K = _r.uniform(0.35, 0.8, N_PB)
 PB_VD = _r.uniform(0.03, 0.08, N_PB)
 PB_W = _r.uniform(0.05, 0.55, N_PB)
-PB_SIZE = np.clip(_r.lognormal(math.log(0.013), 0.35, N_PB), 0.006, 0.035)
+PB_SIZE = np.clip(_r.lognormal(math.log(0.0068), 0.4, N_PB), 0.0035, 0.025)
 PB_VR = _r.uniform(0.02, 0.08, N_PB)
 PB_K2 = _r.uniform(0.15, 0.45, N_PB)
 PB_LIFE = _r.uniform(6.0, 28.0, N_PB)
 PB_SPIN = _r.uniform(0, 2 * math.pi, N_PB)
 PB_VAR = _r.integers(0, 5, N_PB)
+PB_SPRAY = np.zeros(N_PB)
+PB_SPRAY[:nb_burst] = np.where(PB_TS[:nb_burst] < F_SH + 4, _r.uniform(4.0, 12.0, nb_burst), 0.0)
+_d = np.stack([np.full(N_PB, -1.0), _r.uniform(-0.2, 0.35, N_PB), _r.uniform(0.2, 1.3, N_PB)], -1)   # (t, r, z)
+_d += _r.normal(0, 0.35, (N_PB, 3))
+_spd = _r.uniform(0.15, 0.7, N_PB)                     # cm / frame
+_thc = math.radians(CUT1) - 0.06
+_T = np.array([-math.sin(_thc), math.cos(_thc), 0.0])
+_RR = np.array([math.cos(_thc), math.sin(_thc), 0.0])
+PB_SV = (_d[:, 0:1] * _T + _d[:, 1:2] * _RR + _d[:, 2:3] * EZ)
+PB_SV = PB_SV / np.linalg.norm(PB_SV, axis=1)[:, None] * _spd[:, None]
+CRUSH_W = np.array([2.2 * math.cos(_thc), 2.2 * math.sin(_thc), Z_WEDGE])
 G_F = G_SLOW / C.FPS ** 2
 _PHI_ARR = np.array(_PHI)
 
@@ -1198,6 +1256,11 @@ def powderB_pos(f):
     z = np.where(in_gap, z, z2)
     alive &= (tau < t_exit + PB_LIFE)
     P = np.stack([r * np.cos(th), r * np.sin(th), z], -1)
+    # burst grains: a dust puff out of the jam first, then they settle into the flow
+    sp = PB_SPRAY[:, None]
+    w = np_ss(0.0, 1.0, tau / np.maximum(PB_SPRAY, 1e-3))[:, None]
+    Ps = CRUSH_W + PB_SV * tau[:, None] + np.array([0, 0, -0.5 * G_F * 0.35]) * (tau * tau)[:, None]
+    P = np.where(sp > 0, Ps * (1 - w) + P * w, P)
     return P, alive
 
 
@@ -1223,7 +1286,7 @@ V_C = 0.55                   # slide speed on the chute (cm / frame)
 G_CF = G_C / C.FPS ** 2
 PF_FLOOR = A.BASKET_FLOOR_Z
 R_WALL = 2.83
-H_END = 1.75
+H_END = 2.0
 ALPHA = math.radians(36.0)
 
 
@@ -1520,10 +1583,10 @@ def camB_pose(f):
     u = C.ease_in_out_sine(C.remap(f, F_AB, F_SH + 2))
     u2 = C.remap(f, F_SH + 2, F_BC)
     tgt0 = Vector((0.2, 0.0, -1.0))
-    tgt1 = CRUSH + Vector((-0.9, -0.3, -0.35))
+    tgt1 = CRUSH + Vector((-0.95, -0.3, -0.95))
     tgt = tgt0.lerp(tgt1, u)
     az = math.radians(C.lerp(-98.0, -110.0, u) - 5.0 * u2)
-    el = math.radians(C.lerp(13.0, 17.0, u))
+    el = math.radians(C.lerp(15.0, 20.0, u))
     dist = math.exp(C.lerp(math.log(34.0), math.log(19.0), u)) * (1.0 - 0.08 * u2)
     cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
     return cam, tgt
@@ -1533,7 +1596,7 @@ C.bake_loc(camB, lambda f: camB_pose(f)[0], F_AB, F_BC)
 C.bake_loc(tgtB, lambda f: camB_pose(f)[1], F_AB, F_BC)
 C.bake_loc(focB, lambda f: camB_pose(f)[1].lerp(CRUSH, C.smoothstep(C.remap(f, F_AB + 8, F_SH))), F_AB, F_BC)
 C.bake(camB.data, 'lens', lambda f: C.lerp(50.0, 80.0, C.ease_in_out_sine(C.remap(f, F_AB, F_SH + 2))), F_AB, F_BC)
-C.bake(camB.data.dof, 'aperture_fstop', lambda f: C.lerp(14.0, 25.0, C.ease_in_out_sine(C.remap(f, F_AB, F_SH))) / 100.0,
+C.bake(camB.data.dof, 'aperture_fstop', lambda f: C.lerp(16.0, 45.0, C.ease_in_out_sine(C.remap(f, F_AB, F_SH))) / 100.0,
        F_AB, F_BC)
 
 camC, tgtC, focC = C.camera_rig(loc=(0, -40, 0), target=(0, 0, 0), lens=85, fstop=14)
@@ -1543,9 +1606,9 @@ STREAM_MID = Vector((CH_LIP.x + 1.2, 0.0, CH_LIP.z - 2.6))
 
 def camC_pose(f):
     u = C.ease_in_out_sine(C.remap(f, F_BC, FRAMES + 10))
-    tgt = STREAM_MID + Vector((0.6, 0.0, C.lerp(-0.6, -1.0, u)))
+    tgt = STREAM_MID + Vector((0.6, 0.0, C.lerp(-0.15, -0.55, u)))
     az, el = math.radians(C.lerp(-74.0, -80.0, u)), math.radians(C.lerp(13.0, 16.0, u))
-    dist = C.lerp(36.0, 28.0, u)
+    dist = C.lerp(39.0, 30.0, u)
     cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
     return cam, tgt
 
@@ -1642,8 +1705,29 @@ rimCR = C.area_light('RimCR', ST_C + C.orbit((0, 0, 0), 30, 15, 12), ST_C, (0.8,
 topC = C.area_light('TopC', ST_C + Vector((0, -4, 32)), ST_C, (14, 14), 0.35, 6000)
 for L_ in (keyC, backC, rimCR, topC):
     bake_energy(L_, on_C)
+# the graphite column / fork block stay dark: key + top only touch the portafilter, chute, grounds
+NOT_COL = bpy.data.collections.new('S03NotColumn')
+for o in (column, fork_block, housing, flange):
+    NOT_COL.objects.link(o)
+for o in NOT_COL.collection_objects:
+    o.light_linking.link_state = 'EXCLUDE'
+for L_ in (keyC, topC, rimCR, backC):
+    L_.light_linking.receiver_collection = NOT_COL
 
-WORLD_STR = {'A': 0.22, 'B': 0.45, 'C': 0.45}
+# motion blur only for the spinning drive train, the bean and its fragments (the burr turns
+# 10 deg / frame: without blur the flutes strobe); handler-driven clouds and static parts: off
+scene.render.use_motion_blur = False
+scene.render.motion_blur_shutter = 0.5
+_blur = set([SPIN, PINION, bean] + [fr['obj'] for fr in FRAGS])
+_blur |= set(o for o in bpy.data.objects if o.parent in (SPIN, PINION))
+for o in bpy.data.objects:
+    if o.type in ('MESH', 'CURVE', 'FONT', 'EMPTY'):
+        o.cycles.use_motion_blur = o in _blur
+        o.cycles.use_deform_motion = False
+for cam in (camA, camB, camC):
+    cam.cycles.use_motion_blur = False
+
+WORLD_STR = {'A': 0.22, 'B': 0.35, 'C': 0.25}
 C.bake(_env.inputs['Strength'], 'default_value',
        lambda f: WORLD_STR['A'] if f < F_AB else WORLD_STR['B'] if f < F_BC else WORLD_STR['C'])
 for fc in C.fcurves_of(WORLD):
