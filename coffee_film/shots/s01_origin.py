@@ -45,7 +45,7 @@ C.setup_world(strength=0.45)
 F_CUT = 70                 # setup A (macro) -> setup B (reveal)
 F_OPEN0, F_OPEN1 = 108, 127  # servo move: lever + blades (lever hits stop at F_OPEN1)
 PSI_CLOSED, PSI_SWING = -25.0, 30.0   # lever angle about iris axis (deg)
-THETA_OPEN = 42.0          # blade rotation about own pivot at full open (deg)
+THETA_OPEN = 36.0          # blade rotation about own pivot at full open (deg) -> aperture R ~1.30
 G_EFF = 981.0 * 0.33 ** 2  # deliberate slow-motion fall (~1/3 speed, ~107 cm/s^2)
 
 
@@ -206,7 +206,7 @@ def mat_blued(name='BluedSteel'):
     nb.link(tc, 'Object', fine, 'Vector')
     bsdf = nb.n('ShaderNodeBsdfPrincipled', Metallic=1.0)
     C.sock(bsdf, 'Base Color').default_value = (0.20, 0.205, 0.22, 1.0)
-    nb.t.links.new(nb.maprange(edge, 0.0, 1.0, 0.30, 0.10, interp='LINEAR'), C.sock(bsdf, 'Roughness'))
+    nb.t.links.new(nb.maprange(edge, 0.0, 1.0, 0.36, 0.10, interp='LINEAR'), C.sock(bsdf, 'Roughness'))
     C.sock(bsdf, 'Thin Film Thickness').default_value = 54.0
     C.sock(bsdf, 'Thin Film IOR').default_value = 2.3
     nb.t.links.new(C._bump(nb, nb.out(fine, 'Factor'), 0.03, 0.004), C.sock(bsdf, 'Normal'))
@@ -245,7 +245,7 @@ M_PLATE = C.mat_anodized('PlateAnod', color=(0.032, 0.034, 0.038), rough=0.36)
 M_TURN = mat_turned_fine('S01Turned', rough=0.13)
 M_TURN_HOUSING = mat_turned_fine('S01TurnedHousing', color=(0.74, 0.745, 0.75), rough=0.2, scale=0.8)
 M_POLISH = C.mat_metal('S01Polished', (0.86, 0.86, 0.87), 0.07, 'turned', scale=3.0)
-M_ENGRAVE = C.mat_engrave('S01Engrave', color=(0.012, 0.012, 0.013))
+M_ENGRAVE = C.mat_paint('S01Engrave', color=(0.008, 0.008, 0.009), rough=0.78, coat=0.0)
 M_INDEX = C.mat_section('S01IndexOrange')
 M_SCREW = C.mat_metal('S01ScrewBlack', (0.06, 0.062, 0.066), 0.28, 'turned', scale=4.0)
 M_BRASS = C.mat_brass('S01BrassBrushed', rough=0.2, finish='brushed')
@@ -719,8 +719,8 @@ T_END = Vector((-0.9, 0.25, 0.5))
 
 
 def camB_u(f):
-    x = C.remap(f, F_CUT, 106)
-    return 0.93 * C.smootherstep(x) + 0.07 * C.remap(f, F_CUT, FRAMES)
+    x = C.remap(f, F_CUT, 108)
+    return 0.93 * C.ease_in_out_sine(x) + 0.07 * C.remap(f, F_CUT, FRAMES)
 
 
 def camB_pose(f):
@@ -730,7 +730,7 @@ def camB_pose(f):
     az = math.radians(C.lerp(-122.0, -106.0, C.smoothstep(u)))
     el = math.radians(C.lerp(22.0, 44.0, C.smoothstep(u)))
     dist = math.exp(C.lerp(math.log(7.0), math.log(40.0), C.ease_in_out_sine(min(1.0, u / 0.93))))
-    dist *= 1.0 - 0.07 * C.remap(f, 104, FRAMES)
+    dist *= 1.0 - 0.07 * C.smoothstep(C.remap(f, 96, FRAMES + 40))
     cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
     return cam, tgt
 
@@ -745,7 +745,7 @@ def focB_loc(f):
 C.bake_loc(camB, lambda f: camB_pose(f)[0], F_CUT, FRAMES)
 C.bake_loc(tgtB, lambda f: camB_pose(f)[1], F_CUT, FRAMES)
 C.bake_loc(focB, focB_loc, F_CUT, FRAMES)
-C.bake(camB.data.dof, 'aperture_fstop', lambda f: C.lerp(11.0, 9.0, C.smoothstep(C.remap(f, 84, 106))) / 100.0,
+C.bake(camB.data.dof, 'aperture_fstop', lambda f: C.lerp(16.0, 9.0, C.smoothstep(C.remap(f, 84, 106))) / 100.0,
        F_CUT, FRAMES)
 
 mA = scene.timeline_markers.new('A_macro', frame=1)
@@ -770,6 +770,10 @@ def on_B(f):
 def bake_energy(obj, fn):
     base = obj.data.energy
     C.bake(obj.data, 'energy', lambda f: base * fn(f))
+    if os.environ.get('S01_HIDE', '1') == '1':
+        # lights of the other setup are removed from the render, not just dimmed to zero,
+        # so they cost nothing in the light tree
+        C.bake(obj, 'hide_render', lambda f: fn(f) <= 0.0)
 
 
 def aim_e(src, dst):
@@ -777,9 +781,9 @@ def aim_e(src, dst):
 
 
 # --- setup A: macro.  Soft top-front key, narrow strip sweeping over the skin, cool rim ---
-keyA = C.area_light('KeyA', BEAN_C + C.orbit((0, 0, 0), 9, -175, 38), BEAN_C, (4.0, 4.0), 0.2, 5600)
+keyA = C.area_light('KeyA', BEAN_C + C.orbit((0, 0, 0), 9, -175, 38), BEAN_C, (4.0, 4.0), 0.26, 5600)
 bake_energy(keyA, on_A)
-stripA = C.area_light('StripA', BEAN_C + Vector((0, 0, 6)), BEAN_C, (0.32, 7.0), 2.4, 6500)
+stripA = C.area_light('StripA', BEAN_C + Vector((0, 0, 6)), BEAN_C, (0.32, 7.0), 2.0, 6500)
 FAR = Vector((math.cos(math.radians(72)), math.sin(math.radians(72)), 0))
 
 
@@ -802,6 +806,19 @@ C.bake(stripA, 'rotation_euler', stripA_rot, 1, F_CUT)
 bake_energy(stripA, on_A)
 rimA = C.area_light('RimA', BEAN_C + C.orbit((0, 0, 0), 7, 85, 10), BEAN_C, (7.0, 0.2), 3.0, 7000)
 bake_energy(rimA, on_A)
+# the macro strip and rim only touch the bean: the blued blades behind stay dark
+bean_only = bpy.data.collections.new('BeanOnly')
+bean_only.objects.link(bean)
+stripA.light_linking.receiver_collection = bean_only
+rimA.light_linking.receiver_collection = bean_only
+# a dim soft sheen on the blades behind the bean, so it visibly rests on the iris leaves
+bladeA = C.area_light('BladeSheenA', BEAN_C + C.orbit((0, 0, 0), 9, 66, 27), BEAN_C + Vector((0, 0, -0.3)), (7, 2.2),
+                      0.09, 6500)
+bake_energy(bladeA, on_A)
+blade_coll = bpy.data.collections.new('BladesOnly')
+for ob in blades:
+    blade_coll.objects.link(ob)
+bladeA.light_linking.receiver_collection = blade_coll
 
 # --- setup B: reveal / release ---
 IR = Vector((0.0, 0.0, 0.8))
@@ -811,7 +828,7 @@ keyB = C.area_light('KeyB', IR + C.orbit((0, 0, 0), 42, 72, 33), IR, (34, 7), 0.
 bake_energy(keyB, lambda f: on_B(f) * (0.25 + 0.75 * C.smoothstep(C.remap(f, 80, 100))))
 topB = C.area_light('TopB', IR + Vector((-4, -6, 40)), IR, (16, 16), 0.16, 5600)
 bake_energy(topB, on_B)
-beanB = C.area_light('BeanKeyB', IR + C.orbit((0, 0, 0), 14, -175, 42), IR + Vector((0, 0, 0.2)), (3, 3), 0.2, 5600)
+beanB = C.area_light('BeanKeyB', IR + C.orbit((0, 0, 0), 14, -175, 42), IR + Vector((0, 0, 0.2)), (3, 3), 0.9, 5600)
 bake_energy(beanB, on_B)
 rimBL = C.area_light('RimBL', IR + C.orbit((0, 0, 0), 30, 150, 9), IR, (0.8, 24), 3.5, 7000, spread_deg=40)
 bake_energy(rimBL, on_B)
@@ -829,12 +846,24 @@ C.bake_loc(rimBR, rimBR_loc, F_CUT, FRAMES)
 C.bake(rimBR, 'rotation_euler', lambda f: aim_e(rimBR_loc(f), IR), F_CUT, FRAMES)
 # low horizon behind the iris, linked to the scale ring only: while the camera is low the
 # engraved face reads as bright steel with dark ticks; fades out as the camera cranes up
-horB = C.area_light('HorizonB', IR + C.orbit((0, 0, 0), 30, 60, 19), IR, (12, 5), 0.14, 6000)
+horB = C.area_light('HorizonB', IR + C.orbit((0, 0, 0), 30, 60, 19), IR, (12, 5), 0.1, 6000)
 bake_energy(horB, lambda f: on_B(f) * (1.0 - C.smoothstep(C.remap(f, 82, 100))))
 ll = bpy.data.collections.new('HorizonReceivers')
-for ob in [sr, ticks] + [o for o in bpy.data.objects if o.name.startswith('Num')]:
-    ll.objects.link(ob)
+ll.objects.link(sr)
 horB.light_linking.receiver_collection = ll
+# the big gradient source is for the metal only: excluding the bean keeps its jade colour
+# (otherwise its waxy coat mirrors the softbox and it reads pale mint from above)
+no_bean = bpy.data.collections.new('AllButBean')
+no_bean.objects.link(bean)
+no_bean.collection_objects[0].light_linking.link_state = 'EXCLUDE'
+keyB.light_linking.receiver_collection = no_bean
+topB.light_linking.receiver_collection = no_bean
+rimBL.light_linking.receiver_collection = no_bean   # grazing strips would turn the waxy bean white
+rimBR.light_linking.receiver_collection = no_bean
+# the bean gets its own gentle back rim instead: a thin edge line separating it from the blades
+rimBean = C.area_light('RimBeanB', IR + C.orbit((0, 0, 0), 12, 62, 24), IR + Vector((0, 0, 0.2)), (0.6, 5), 1.2, 7000)
+bake_energy(rimBean, on_B)
+rimBean.light_linking.receiver_collection = bean_only
 
 # =============================================================================
 # EVENTS
@@ -847,6 +876,59 @@ EVENTS = [
     {"t": int(round(F_RELEASE)), "kind": "whoosh", "end": int(round(F_RELEASE)) + 10,
      "desc": "bean drops through the aperture into darkness", "intensity": 0.5},
 ]
+
+if os.environ.get('S01_OFF'):   # debug: switch lights off by name ('World' = world)
+    for nm in os.environ['S01_OFF'].split(','):
+        if nm == 'World':
+            scene.world.node_tree.nodes['Background'].inputs['Strength'].default_value = 0.0
+        elif nm in bpy.data.objects:
+            bpy.data.objects[nm].data.animation_data_clear()
+            bpy.data.objects[nm].data.energy = 0.0
+
+if os.environ.get('S01_CY'):   # debug: cycles overrides, e.g. glossy_bounces=2,use_denoising=0
+    for kv in os.environ['S01_CY'].split(','):
+        k, v = kv.split('=')
+        setattr(scene.cycles, k, type(getattr(scene.cycles, k))(float(v)) if not isinstance(getattr(scene.cycles, k), str) else v)
+
+if os.environ.get('S01_MATOVR'):   # debug: plain material override to measure shading cost
+    scene.view_layers[0].material_override = C.mat_paint('Ovr', (0.5, 0.5, 0.5), rough=0.5, coat=0)
+
+if os.environ.get('S01_BEANDBG'):   # debug: bean shading variants
+    bsdf = [n for n in bean.active_material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'][0]
+    mode = os.environ['S01_BEANDBG']
+    if mode == 'orig':
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('cb', '/tmp/claude-0/s/156662823851/scratchpad/s01_origin/common_backup.py')
+        cb = importlib.util.module_from_spec(spec); spec.loader.exec_module(cb)
+        bean.data.materials[0] = cb.mat_bean('BeanOrig')
+    elif mode == 'plainbean':
+        bean.data.materials[0] = C.mat_paint('PlainBean', (0.1, 0.15, 0.08), rough=0.45, coat=0)
+    elif mode in ('nocoat', 'nosheen'):
+        sk = 'Coat Weight' if mode == 'nocoat' else 'Sheen Weight'
+        for l in list(bsdf.inputs[sk].links):
+            bean.active_material.node_tree.links.remove(l)
+        bsdf.inputs[sk].default_value = 0.0
+    elif mode == 'nobump':
+        for sk in ('Normal', 'Coat Normal'):
+            for l in list(bsdf.inputs[sk].links):
+                bean.active_material.node_tree.links.remove(l)
+    elif mode == 'nosss':
+        for l in list(bsdf.inputs['Subsurface Weight'].links):
+            bean.active_material.node_tree.links.remove(l)
+        bsdf.inputs['Subsurface Weight'].default_value = 0.0
+    else:
+        bsdf.subsurface_method = mode
+
+if os.environ.get('S01_NOLINK'):   # debug: drop all light linking
+    for o in scene.objects:
+        if o.type == 'LIGHT':
+            o.light_linking.receiver_collection = None
+
+if os.environ.get('S01_HIDEOBJ'):   # debug: hide objects whose name starts with any prefix
+    for o in scene.objects:
+        if any(o.name.startswith(pf) for pf in os.environ['S01_HIDEOBJ'].split(',')):
+            o.animation_data_clear() if o.type == 'LIGHT' else None
+            o.hide_render = True
 
 if os.environ.get('S01_PROJ'):
     from bpy_extras.object_utils import world_to_camera_view

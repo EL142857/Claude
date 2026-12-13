@@ -663,15 +663,15 @@ def mat_bean(name='Bean'):
         return nb.out(nz, 'Factor')
 
     # ---------- colour ----------
-    mot = noise(2.2, 5.0, 0.6)
+    mot = noise(2.2, 2.0, 0.6)
     motv = nb.math('MULTIPLY', nb.math('SUBTRACT', mot, 0.5), 0.12)
     r_eff = nb.math('ADD', nb.math('ADD', roast, rnd), motv, clamp=True)
     base = nb.ramp(r_eff, BEAN_RAMP)
     # green: jade <-> olive hue drift + lighter/darker cloudy patches
-    hue = nb.maprange(noise(3.2, 4.0, 0.6, 0.6), 0.32, 0.68, 0.0, 1.0)
+    hue = nb.maprange(noise(3.2, 2.0, 0.6, 0.6), 0.32, 0.68, 0.0, 1.0)
     gcol = nb.mix_rgb(hue, (0.070, 0.150, 0.098), (0.170, 0.185, 0.072))
     base = nb.mix_rgb(nb.math('MULTIPLY', green, 0.75), base, gcol)
-    cloud = nb.maprange(noise(7.5, 3.0, 0.5), 0.3, 0.7, 0.82, 1.14, interp='LINEAR')
+    cloud = nb.maprange(noise(7.5, 2.0, 0.5), 0.3, 0.7, 0.82, 1.14, interp='LINEAR')
     cloud_rgb = nb.n('ShaderNodeCombineXYZ')
     for i in range(3):
         nb.t.links.new(cloud, cloud_rgb.inputs[i])
@@ -681,34 +681,33 @@ def mat_bean(name='Bean'):
     base = nb.out(vm, 'Vector')
     # ---------- silverskin (chaff) ----------
     cm = nb.maprange(crease, 0.04, 0.30, 0.0, 1.0)
-    patch = nb.maprange(noise(9.0, 3.0, 0.6, 0.0, (0.5, 1.6, 1.6)), 0.34, 0.58, 0.35, 1.0)
+    patch = nb.maprange(noise(9.0, 2.0, 0.6, 0.0, (0.5, 1.6, 1.6)), 0.34, 0.58, 0.35, 1.0)
     flake = nb.math('MULTIPLY', nb.maprange(crease, 0.03, 0.22, 0.0, 1.0),
-                    nb.maprange(noise(5.0, 4.0, 0.6, 0.4), 0.64, 0.7, 0.0, 0.85))
+                    nb.maprange(noise(5.0, 2.0, 0.6, 0.4), 0.64, 0.7, 0.0, 0.85))
     ss = nb.math('MAXIMUM', nb.math('MULTIPLY', cm, patch), nb.math('MULTIPLY', flake, green))
     ss = nb.math('MULTIPLY', ss, nb.maprange(roast, 0.0, 0.6, 1.0, 0.6, interp='LINEAR'))
-    fib = noise(14.0, 6.0, 0.7, 0.3, (0.25, 4.0, 4.0))
+    fib = noise(14.0, 3.0, 0.7, 0.0, (0.25, 4.0, 4.0))
     ss_col = nb.mix_rgb(fib, (0.52, 0.53, 0.45), (0.86, 0.86, 0.78))
     ss_col = nb.mix_rgb(nb.maprange(roast, 0.05, 0.5, 0.0, 1.0), ss_col, (0.55, 0.42, 0.25))
     base = nb.mix_rgb(ss, base, ss_col)
     # ---------- micro relief ----------
-    soft = noise(6.0, 3.0, 0.5)                                   # lumpy organic undulation
-    wr = noise(7.0, 2.0, 0.5, 0.8, (0.35, 2.2, 2.2))               # longitudinal wrinkles
+    soft = noise(6.0, 2.0, 0.5)                                   # lumpy organic undulation
+    wr = noise(7.0, 1.0, 0.5, 0.0, (0.35, 2.2, 2.2))               # longitudinal wrinkles
     wr = nb.math('SUBTRACT', 1.0, nb.math('ABSOLUTE', nb.math('SUBTRACT', nb.math('MULTIPLY', wr, 2.0), 1.0)))
     vo = nb.n('ShaderNodeTexVoronoi', Scale=110.0, Randomness=0.9)
     nb.t.links.new(co, vo.inputs['Vector'])
     dimple = nb.math('POWER', nb.math('MINIMUM', nb.out(vo, 'Distance'), 1.0), 0.6)
-    pores = noise(170.0, 2.0, 0.5)
     wr_w = nb.maprange(green, 0.0, 1.0, 0.08, 0.16, interp='LINEAR')
     h = nb.math('MULTIPLY', soft, 0.45)
     h = nb.math('ADD', h, nb.math('MULTIPLY', wr, wr_w))
     h = nb.math('ADD', h, nb.math('MULTIPLY', dimple, 0.07))
-    h = nb.math('ADD', h, nb.math('MULTIPLY', pores, 0.07))
-    h = nb.math('ADD', h, nb.math('MULTIPLY', nb.math('MULTIPLY', fib, ss), 0.18))
+    # fibre relief follows the crease mask only (cheap: the bump evaluates this subtree 3x)
+    h = nb.math('ADD', h, nb.math('MULTIPLY', nb.math('MULTIPLY', fib, cm), 0.18))
     # ---------- BSDF ----------
     bsdf = nb.n('ShaderNodeBsdfPrincipled')
     nb.t.links.new(base, sock(bsdf, 'Base Color'))
     rough_r = nb.maprange(r_eff, 0.0, 1.0, 0.50, 0.30, interp='LINEAR')
-    rough_g = nb.maprange(noise(4.0, 2.0, 0.5), 0.3, 0.7, 0.38, 0.52, interp='LINEAR')
+    rough_g = nb.maprange(noise(4.0, 1.0, 0.5), 0.3, 0.7, 0.38, 0.52, interp='LINEAR')
     rm1 = nb.n('ShaderNodeMix', data_type='FLOAT')
     nb.t.links.new(green, sock(rm1, 'Factor'))
     nb.t.links.new(rough_r, sock(rm1, 'A'))
