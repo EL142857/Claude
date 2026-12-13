@@ -56,7 +56,7 @@ The tamper is never floating. The shared calibrated tamper (`A.make_tamper`) is 
 | f104 | B | 18.8 s |
 | f175 | C | 24.1 s |
 
-Average is about **22 s/frame**, under the 25 s target. The reviewer measured 22.5 s on f100.
+Average is about **22.5 s/frame**, under the 25 s target. After the director pass, the slowest frame is f175 at 25.2 s. The reviewer measured 22.5 s on f100.
 
 ## Events (`renders/s04_tamp/events.json`)
 
@@ -100,6 +100,18 @@ Verified in `final_f0104.jpg` and `stills_f0104.jpg`.
 - **`level()` clamped** to be no lower than PUCK_Z.
 - **Pale grey rubber pad.** **Fixed** with a new matte pad material.
 - **Stand screw blowing out in f150.** Not changed. It is no longer prominent at the new C framing.
+
+## Director pass: the payoff puck and the B wide
+
+**Puck (setup C, f131–192).** It now reads as a compacted coffee puck rather than a flat brown disc. Checked in draft crops at f160 and f192, and at final quality in `final_f0175.jpg`.
+- **Grain and relief.** Each Voronoi cell (about 0.25 mm, 3–4 px at 1080p) has its own tone, from dark specks to a few lighter fines. A two-scale cell-distance bump gives the pressed grains micro relief that catches light.
+- **Imprint.** The tamper imprint (period 0.065 cm, broken into patches by noise) now shows mainly as a change in roughness, i.e. satin bands in the highlight, plus a very small bump. It stays subtle.
+- **Moving highlight.** C_Rake is now keyed per frame and swings 85° around the puck at 16–24° elevation during the crane. Its glancing highlight travels across the face.
+- **Edge.** A rounded shoulder from the tamper chamfer, then a crisp, near-black, matte gap line where the puck meets the wall. Above it, the polished inner lip of the basket reads as a bright machined ring.
+
+**B wide.** The opening distance of camera B is now 47 cm instead of 62, so the tamper reads larger at f58–64. Trade-off: the clamp and arm are partly cropped at the top edge in those frames; the column stays visible.
+
+**Render cost.** f175 at final quality now takes 25.2 s, up from 24.1 s, because of the extra Voronoi lookups. That is at the 25 s target and well under the 40 s cap. The other setups are unchanged at 18.8–24.0 s.
 
 ## Known issues left
 - **Faint imprint.** The concentric imprint is deliberately faint. At 1080p it reads as a soft satin texture with occasional ring patches, not crisp grooves.

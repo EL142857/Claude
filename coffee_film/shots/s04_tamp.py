@@ -208,31 +208,46 @@ def mat_mound():
     wob = nb.n('ShaderNodeTexNoise', Scale=2.2, Detail=2.0)
     nb.link(tc, 'Object', wob, 'Vector')
     rr_w = nb.math('ADD', rr, nb.math('MULTIPLY', nb.out(wob, 'Factor'), 0.05))
-    rings = nb.math('SINE', nb.math('MULTIPLY', rr_w, 2 * math.pi / 0.05))
+    rings = nb.math('SINE', nb.math('MULTIPLY', rr_w, 2 * math.pi / 0.065))
     # the faint imprint fades in and out across the face (uneven contact), never a perfect record groove
-    vis = nb.maprange(nb.out(wob, 'Factor'), 0.5, 0.75, 0.0, 1.0)
+    vis = nb.maprange(nb.out(wob, 'Factor'), 0.38, 0.62, 0.25, 1.0)
     rings = nb.math('MULTIPLY', rings, vis)
-    edge = nb.maprange(rr, 2.80, 2.90, 0.0, 1.0)           # chamfer lip of the tamper face at the wall
-    grain = nb.n('ShaderNodeTexVoronoi', Scale=170.0, Randomness=1.0)
+    # compacted grains: Voronoi cells ~0.2-0.3 mm (3-4 px at 1080p top-down), each its own tone
+    grain = nb.n('ShaderNodeTexVoronoi', Scale=42.0, Randomness=1.0)
     nb.link(tc, 'Object', grain, 'Vector')
-    h_puck = nb.math('ADD', nb.math('MULTIPLY', rings, 0.13), nb.math('MULTIPLY', nb.out(fine, 'Factor'), 0.22))
-    h_puck = nb.math('ADD', h_puck, nb.math('MULTIPLY', nb.out(grain, 'Distance'), 0.35))
-    h_puck = nb.math('SUBTRACT', h_puck, nb.math('MULTIPLY', edge, 0.5))
+    gsep = nb.n('ShaderNodeSeparateColor')
+    nb.link(grain, 'Color', gsep, 'Color')
+    gcell = nb.out(gsep, 'Red')                               # 0..1 random per grain
+    grain2 = nb.n('ShaderNodeTexVoronoi', Scale=95.0, Randomness=1.0)
+    nb.link(tc, 'Object', grain2, 'Vector')
+    # micro relief: each grain a slightly domed, pressed-flat cell (F1 distance), crevices between
+    relief = nb.math('ADD', nb.math('MULTIPLY', nb.out(grain, 'Distance'), 0.55),
+                     nb.math('MULTIPLY', nb.out(grain2, 'Distance'), 0.25))
+    # machined edge: the tamper chamfer leaves a rounded shoulder (bright) then a crisp gap line at the wall
+    shoulder = nb.maprange(rr, 2.82, 2.88, 0.0, 1.0)
+    gap = nb.maprange(rr, 2.884, 2.898, 0.0, 1.0, interp='LINEAR')
+    h_puck = nb.math('ADD', nb.math('MULTIPLY', rings, 0.10), relief)
+    h_puck = nb.math('SUBTRACT', h_puck, nb.math('MULTIPLY', shoulder, 0.9))
     spk = nb.n('ShaderNodeTexNoise', Scale=140.0, Detail=1.0)
     nb.link(tc, 'Object', spk, 'Vector')
-    pf_ = nb.math('ADD', nb.math('MULTIPLY', nb.out(nz, 'Factor'), 0.5), nb.math('MULTIPLY', nb.out(spk, 'Factor'), 0.5))
-    col_p = nb.ramp(pf_, [(0.25, (0.009, 0.0040, 0.0017)), (0.5, (0.024, 0.0105, 0.0045)),
-                          (0.75, (0.045, 0.022, 0.010))])
-    col_p = nb.mix_rgb(nb.math('MULTIPLY', edge, 0.6), col_p, (0.008, 0.0038, 0.0018))
+    pf_ = nb.math('ADD', nb.math('MULTIPLY', gcell, 0.7), nb.math('MULTIPLY', nb.out(nz, 'Factor'), 0.3))
+    col_p = nb.ramp(pf_, [(0.08, (0.005, 0.0021, 0.0008)), (0.45, (0.022, 0.0088, 0.0032)),
+                          (0.85, (0.042, 0.018, 0.0068)), (0.96, (0.11, 0.058, 0.025))])
+    col_p = nb.mix_rgb(gap, col_p, (0.0012, 0.0008, 0.0006))
     col = nb.mix_rgb(press, col_l, col_p)
-    rough = nb.math('ADD', 0.85, nb.math('MULTIPLY', press, -0.27))
+    # the imprint shows as a SPECULAR modulation (satin bands) rather than relief
+    rough_p = nb.math('ADD', 0.50, nb.math('MULTIPLY', rings, 0.09))
+    rough_p = nb.math('ADD', rough_p, nb.math('MULTIPLY', nb.out(grain2, 'Distance'), 0.12))
+    rough_p = nb.math('ADD', rough_p, nb.math('MULTIPLY', gap, 0.4))
+    rough = nb.math('ADD', nb.math('MULTIPLY', 0.85, nb.math('SUBTRACT', 1.0, press)),
+                    nb.math('MULTIPLY', rough_p, press))
     h = nb.math('ADD', nb.math('MULTIPLY', h_loose, nb.math('SUBTRACT', 1.0, press)),
                 nb.math('MULTIPLY', h_puck, press))
-    strength = nb.math('ADD', 0.55, nb.math('MULTIPLY', press, -0.05))
+    strength = nb.math('ADD', 0.55, nb.math('MULTIPLY', press, 0.15))
     bs = nb.n('ShaderNodeBsdfPrincipled')
     nb.t.links.new(col, C.sock(bs, 'Base Color'))
     nb.t.links.new(rough, C.sock(bs, 'Roughness'))
-    C.sock(bs, 'Specular IOR Level').default_value = 0.10
+    nb.t.links.new(nb.math('ADD', 0.10, nb.math('MULTIPLY', press, 0.10)), C.sock(bs, 'Specular IOR Level'))
     bump = nb.n('ShaderNodeBump', Distance=0.01)
     nb.t.links.new(h, bump.inputs['Height'])
     nb.t.links.new(strength, bump.inputs['Strength'])
@@ -899,7 +914,7 @@ def camB_loc(f):
     u, v = camB_u(f)
     az = C.lerp(C.lerp(-110.0, -122.0, u), -126.0, v)
     el = C.lerp(C.lerp(9.0, 3.2, u), 4.5, v)
-    d = C.lerp(C.lerp(62.0, 27.0, u), 23.0, v)
+    d = C.lerp(C.lerp(47.0, 27.0, u), 23.0, v)
     return pfo(az, el, d, RIM + Vector((0, 0, C.lerp(6.5, 0.5, u))))
 
 
@@ -980,7 +995,18 @@ gcol.objects.link(tmp['collar'])
 glint.light_linking.receiver_collection = gcol
 L('B_Mound', -150, 16, 24, RIM + Vector((0, 0, 0.3)), (8, 4), 1.4, 5600, 90, 'B')
 # C: raking light across the puck surface (reveals the imprint), mirror box for the rim flange
-L('C_Rake', 160, 14, 28, RIM, (14, 3), 1.3, 6000, 60, 'C')
+cr = L('C_Rake', 160, 14, 28, RIM, (14, 3), 1.3, 6000, 60, 'C')
+PUCKC = RIM + Vector((0, 0, PUCK_Z))
+
+
+def crake_loc(f):
+    # sweeps round the puck while the camera cranes: the glancing highlight travels across the satin face
+    u = C.ease_in_out_sine(C.remap(f, F_C, FRAMES))
+    return pfo(C.lerp(95.0, 10.0, u), C.lerp(16.0, 24.0, u), 28, PUCKC)
+
+
+C.bake_loc(cr, crake_loc, F_C, FRAMES)
+C.bake(cr, 'rotation_euler', lambda f: (PUCKC - crake_loc(f)).to_track_quat('-Z', 'Y').to_euler(), F_C, FRAMES)
 # soft box on the mirror direction of the final top-down view: a satin sheen gradient across the puck
 L('C_Sheen', 8, 62, 30, RIM + Vector((0, 0, PUCK_Z)), (9, 14), 2.2, 6000, 180, 'C')
 # the stand only: a soft gradient on the slab top in C, a thin chamfer line in B
