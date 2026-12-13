@@ -574,11 +574,16 @@ def sfx_grind(dur, intensity=1.0):
     n = int(dur * SR)
     t = t_axis(n)
     fade = np.clip(t / 0.15, 0, 1) * np.clip((dur - t) / 0.3, 0, 1)
-    gran = noise(n) * (0.4 + 0.6 * (RNG.random(n) < 0.08))
     env = lp(np.abs(noise(n)), 30)  # crunch bursts
     env = env / (env.max() + 1e-9)
-    x = bp(gran, 700, 7000) * (0.4 + 1.2 * env)
-    x += 0.4 * lp(noise(n), 300) * env
+    # fracture crackle: a dense stream of short, randomly weighted impulses through two resonant bands
+    # (reads as beans cracking between steel rather than a stationary hiss wall)
+    imp = (RNG.random(n) < 900 / SR).astype(float) * RNG.uniform(0.2, 1.0, n) ** 2
+    crack = bp(signal.lfilter([1], [1, -0.55], imp), 1200, 3800) * 3.2 + bp(imp, 3800, 6500) * 1.2
+    bed = bp(noise(n), 350, 2600) * 0.22  # soft continuous body, no top-octave hiss
+    x = (crack + bed) * (0.45 + 1.1 * env)
+    x += 0.45 * lp(noise(n), 260) * env  # low burr rumble
+    x = lp(x, 7000)
     return x * fade * intensity
 
 
@@ -586,9 +591,9 @@ def sfx_pour_dry(dur, intensity=1.0):
     n = int(dur * SR)
     t = t_axis(n)
     fade = np.clip(t / 0.25, 0, 1) * np.clip((dur - t) / 0.4, 0, 1)
-    x = hp(noise(n), 3000) * 0.6
+    x = bp(noise(n), 2500, 8000) * 0.32  # sandy stream, top octave rolled off
     sparse = (RNG.random(n) < 0.02).astype(float) * RNG.uniform(0, 1, n)
-    x += bp(signal.lfilter([1], [1, -0.4], sparse), 2500, 12000) * 1.5
+    x += bp(signal.lfilter([1], [1, -0.4], sparse), 2500, 9000) * 1.5
     x *= 0.8 + 0.2 * lp(noise(n), 6) * 10
     return x * fade * intensity
 
@@ -651,7 +656,7 @@ def sfx_chime(intensity=1.0):
 def build_sfx(events):
     fx = Bus()
     gains = dict(click=0.55, clack=0.9, thud=0.8, tick=0.45, whoosh=0.35, servo=0.4, motor=0.17, rumble=0.42,
-                 crackle=0.45, grind=0.30, pour_dry=0.25, pour_liquid=0.35, drip=0.35, pump=0.30, hiss=0.12,
+                 crackle=0.45, grind=0.50, pour_dry=0.50, pour_liquid=0.35, drip=0.35, pump=0.30, hiss=0.12,
                  impact=0.55, chime=0.16, slide=0.2)
     for e in events:
         k = e['kind']
