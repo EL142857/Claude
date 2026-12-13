@@ -58,7 +58,8 @@ SHOT, FRAMES = 's03_grind', 216
 args = C.parse_args()
 C.reset_scene()
 scene = C.setup_scene(FRAMES, args.quality, args.samples, args.res)
-C.setup_world(strength=0.5)
+WORLD = C.setup_world(strength=0.5)
+_env = [n for n in WORLD.node_tree.nodes if n.type == 'BACKGROUND' and n.inputs['Color'].is_linked][0]
 scene.cycles.max_bounces = 8
 scene.cycles.glossy_bounces = 3
 scene.cycles.transmission_bounces = 2
@@ -69,10 +70,11 @@ scene.cycles.transparent_max_bounces = 8
 # =============================================================================
 F_AB, F_BC = 61, 141          # camera cuts
 F_CLICK = (22, 32)            # collar detent clicks
-F_MOT0, F_MOT1 = 63, 104      # motor spin-up (servo ramp)
+F_MOT0, F_MOT1 = 66, 104      # motor spin-up (servo ramp)
 W_MAX = math.radians(13.0)    # burr rad / frame at full speed (0.87 rev/s, slow-motion look)
 GEAR_RATIO = 40.0 / 12.0
-G_SLOW = 981.0 * 0.55 ** 2    # slight slow motion in setup A / B (cm/s^2)
+G_SLOW = 981.0 * 0.36 ** 2    # slow motion for the bean in setups A / B (cm/s^2)
+G_C = 981.0 * 0.5 ** 2        # grounds stream in setup C (cm/s^2)
 CUT0, CUT1 = -130.0, -40.0    # cut-away wedge (deg), centred on the B camera side
 
 
@@ -110,13 +112,14 @@ def burr_angle(f):
 M_SEC = C.mat_section()
 M_BURR = C.mat_metal('S03BurrSteel', (0.60, 0.60, 0.62), 0.24, 'blasted', scale=2.0, bump=0.03)
 M_BURR_FACE = C.mat_metal('S03BurrGround', (0.70, 0.70, 0.72), 0.16, 'turned', scale=2.5)
-M_HOUSING = C.mat_metal('S03Housing', (0.80, 0.81, 0.82), 0.36, 'blasted', scale=0.9)
-M_HOPPER = C.mat_metal('S03Hopper', (0.86, 0.87, 0.88), 0.40, 'blasted', scale=1.2)
+M_HOUSING = C.mat_powdercoat('S03HousingPC', color=(0.018, 0.018, 0.02), rough=0.42)
+M_PLATE = C.mat_metal('S03Plate', (0.42, 0.42, 0.44), 0.38, 'blasted', scale=1.2)
+M_HOPPER = C.mat_metal('S03Hopper', (0.50, 0.51, 0.52), 0.40, 'blasted', scale=1.2)
 M_POLISH = C.mat_metal('S03Polished', (0.90, 0.90, 0.91), 0.06, 'turned', scale=3.0)
 M_CHUTE = C.mat_metal('S03Chute', (0.88, 0.88, 0.89), 0.08, 'brushed', aniso=0.5, scale=1.5)
 M_ANOD = C.mat_anodized('S03Anod', color=(0.035, 0.037, 0.042), rough=0.32)
 M_KNURL = C.mat_knurled('S03Knurl', color=(0.06, 0.062, 0.068), rough=0.3, around=180, pitch=3.0, strength=0.5)
-M_ENGRAVE = C.mat_metal('S03EngraveBright', (0.85, 0.86, 0.87), 0.30, 'plain')
+M_ENGRAVE = C.mat_paint('S03EngraveFill', color=(0.62, 0.62, 0.60), rough=0.5, coat=0.0)
 M_INDEX = C.mat_section('S03IndexOrange')
 M_SCREW = C.mat_metal('S03ScrewBlack', (0.06, 0.062, 0.066), 0.28, 'turned', scale=4.0)
 M_SHAFT = C.mat_turned_steel('S03Shaft', scale=4.0, rough=0.12)
@@ -412,7 +415,7 @@ lid = cut_lathe('Lid', rc([(2.95, Z_LID0), (H_OUT, Z_LID0), (H_OUT, Z_LID1), (1.
 # discharge floor plate with bearing boss
 floor = cut_lathe('FloorPlate', rc([(0.42, Z_FLOOR - 0.40), (4.0, Z_FLOOR - 0.40), (4.0, Z_FLOOR),
                                     (1.25, Z_FLOOR), (1.05, Z_FLOOR + 0.55), (0.42, Z_FLOOR + 0.55)],
-                                   [0.0, 0.0, 0.0, 0.05, 0.04, 0.01]), M_HOUSING)
+                                   [0.0, 0.0, 0.0, 0.05, 0.04, 0.01]), M_PLATE)
 bottom = cut_lathe('BottomPlate', rc([(0.42, Z_BOT), (H_OUT, Z_BOT), (H_OUT, Z_BOT + 0.30), (4.0, Z_BOT + 0.30),
                                       (4.0, Z_BOT + 0.62), (1.1, Z_BOT + 0.62), (0.9, Z_BOT + 1.0),
                                       (0.42, Z_BOT + 1.0)], [0, 0.03, 0.0, 0.0, 0.0, 0.04, 0.03, 0.0]),
@@ -525,11 +528,11 @@ column = C.box('Column', (12.5, 12.0, 30.0), M_POWDER, bevel=0.3, loc=(-1.25, 0,
 Z_COL0, Z_COL1 = Z_LID1 + 0.03, 5.0
 R_COL = 4.62
 COLLAR = C.empty('CollarRot')
-col_body = C.lathe('Collar', rc([(1.50, Z_COL0), (R_COL, Z_COL0), (R_COL, 4.22), (R_COL - 0.07, 4.27),
-                                 (R_COL - 0.07, 4.31), (1.50, 4.31)], [0.01, 0.04, 0.02, 0.01, 0.0, 0.0]),
+col_body = C.lathe('Collar', rc([(1.50, Z_COL0), (R_COL, Z_COL0), (R_COL, 4.36), (R_COL - 0.07, 4.41),
+                                 (R_COL - 0.07, 4.45), (1.50, 4.45)], [0.01, 0.04, 0.02, 0.01, 0.0, 0.0]),
                    256, M_ANOD)
 col_body.parent = COLLAR
-col_grip = C.lathe('CollarGrip', rc([(1.50, 4.33), (R_COL - 0.07, 4.33), (R_COL + 0.08, 4.40),
+col_grip = C.lathe('CollarGrip', rc([(1.50, 4.47), (R_COL - 0.07, 4.47), (R_COL + 0.08, 4.54),
                                      (R_COL + 0.08, Z_COL1 - 0.07), (R_COL, Z_COL1), (1.50, Z_COL1)],
                                     [0.0, 0.01, 0.02, 0.02, 0.02, 0.0]), 256, M_KNURL)
 col_grip.parent = COLLAR
@@ -552,7 +555,7 @@ def add_tick(bm, ang, z0, z1, w, r):
 for k in range(40):
     ang = math.radians(-90.0 + 9.0 * k)
     major = k % 5 == 0
-    add_tick(bm, ang, Z_COL0 + 0.06, Z_COL0 + (0.30 if major else 0.18), 0.035 if major else 0.024, R_COL + 0.004)
+    add_tick(bm, ang, Z_COL0 + 0.06, Z_COL0 + (0.30 if major else 0.18), 0.04 if major else 0.028, R_COL + 0.004)
 me = bpy.data.meshes.new('CollarTicks')
 bm.to_mesh(me)
 bm.free()
@@ -562,8 +565,8 @@ ticks.parent = COLLAR
 for k in range(8):
     ang = -90.0 + 45.0 * k
     a = math.radians(ang)
-    t = C.text(f'CollarNum{k}', str(5 * k), size=0.21, mat=M_ENGRAVE, font=C.FONT_SANS, extrude=0.0,
-               loc=((R_COL + 0.005) * math.cos(a), (R_COL + 0.005) * math.sin(a), Z_COL0 + 0.43),
+    t = C.text(f'CollarNum{k}', str(5 * k), size=0.30, mat=M_ENGRAVE, font=C.FONT_SANS, extrude=0.0,
+               loc=((R_COL + 0.005) * math.cos(a), (R_COL + 0.005) * math.sin(a), Z_COL0 + 0.52),
                rot=(90, 0, ang + 90), parent=COLLAR)
 # fixed orange index on the lid rim (pointing up at the scale)
 IDX_AZ = -100.0
@@ -648,7 +651,7 @@ for sy in (-0.85, 0.85):
 # =============================================================================
 # PORTAFILTER (shared prop) in a fork under the chute
 # =============================================================================
-PF_C = Vector((CH_LIP.x + 1.75, 0.0, CH_LIP.z - 4.2))
+PF_C = Vector((CH_LIP.x + 2.55, 0.0, CH_LIP.z - 4.2))
 pf = A.make_portafilter('PF', bottomless=True, loc=tuple(PF_C), rot=(0, 0, 90))
 FORK_Z = PF_C.z - 0.70
 for sy in (-1, 1):
@@ -658,16 +661,1016 @@ for sy in (-1, 1):
             loc=(13.4, sy * 4.0, FORK_Z - 0.26), rot=(0, 90, 0))
 fork_block = C.box('ForkBlock', (1.2, 9.6, 1.4), M_ANOD, bevel=0.08, loc=(5.6, 0, FORK_Z - 0.26))
 
-# ---------------- TEMP TEST ----------------
-if os.environ.get('S03_TEST'):
-    rig = C.studio_rig(target=(2, 0, -1), dist=60, key=1.5, rim=3.0)
-    views = {'1': ((-4, -40, 8), (2, 0, -1.5), 50), '2': ((0, -22, 4), (0, 0, 1.5), 70),
-             '3': ((6, -24, 14), (0, 0, 7), 60), '4': ((14, -22, -2), (9, 0, -6), 60)}
-    cams = {}
-    for k, (l, t, lens) in views.items():
-        cam, tg, fc = C.camera_rig(loc=l, target=t, lens=lens, fstop=11)
-        cams[int(k)] = cam
-    for f, cam in cams.items():
-        m = scene.timeline_markers.new(f'T{f}', frame=f)
-        m.camera = cam
-    C.finalize(SHOT, args, events=[])
+
+# =============================================================================
+# HERO BEAN (seed 7, roast 0.85)
+# =============================================================================
+ROAST = 0.85
+bean = C.make_bean('HeroBean', seed=7, detail='hero', roast=ROAST)
+C.set_roast(bean, ROAST)
+_kb = bean.data.shape_keys.key_blocks['Roasted']
+BEAN_CO = np.empty(len(_kb.data) * 3, np.float32)
+_kb.data.foreach_get('co', BEAN_CO)
+BEAN_CO = BEAN_CO.reshape(-1, 3).astype(np.float64)
+BEAN_SAMP = BEAN_CO[::7]
+print(f'[s03] bean extents {BEAN_CO.min(0)} {BEAN_CO.max(0)}')
+
+
+def support(R, n):
+    """Distance from the bean origin to its extreme point along -n (bean rotated by R)."""
+    d = -(R.T @ np.asarray(n))
+    return float((BEAN_SAMP @ d).max())
+
+
+def rot_axis(axis, ang):
+    axis = np.asarray(axis, float)
+    axis = axis / (np.linalg.norm(axis) + 1e-12)
+    x, y, z = axis
+    c, s_ = math.cos(ang), math.sin(ang)
+    C1 = 1 - c
+    return np.array([[c + x * x * C1, x * y * C1 - z * s_, x * z * C1 + y * s_],
+                     [y * x * C1 + z * s_, c + y * y * C1, y * z * C1 - x * s_],
+                     [z * x * C1 - y * s_, z * y * C1 + x * s_, c + z * z * C1]])
+
+
+def frame_from(xa, za):
+    """Orthonormal rotation matrix with columns (X, Y, Z): X ~ xa, Z ~ za (Gram-Schmidt on Z first)."""
+    z = np.asarray(za, float)
+    z = z / np.linalg.norm(z)
+    x = np.asarray(xa, float) - z * np.dot(xa, z)
+    x = x / np.linalg.norm(x)
+    y = np.cross(z, x)
+    return np.column_stack([x, y, z])
+
+
+def to_matrix(p, R, scale=1.0):
+    M = Matrix(((R[0, 0], R[0, 1], R[0, 2]), (R[1, 0], R[1, 1], R[1, 2]), (R[2, 0], R[2, 1], R[2, 2]))).to_4x4()
+    M = Matrix.Translation(Vector(p)) @ M
+    if scale != 1.0:
+        M = M @ Matrix.Diagonal((scale, scale, scale, 1.0))
+    return M
+
+
+# ---- setup A: physical spiral in the funnel (point on a cone + rolling bean) ----
+F_IMP = 7
+IMP_R, IMP_AZ = 4.6, 75.0
+IMP_VZ, IMP_VT, IMP_KICK = -50.0, 4.0, 19.0
+MU, E_REST, C_ROLL, MU_IMP = 0.16, 0.20, 0.37, 0.6
+SQK = math.sqrt(1 + K_HOP * K_HOP)
+EZ = np.array([0.0, 0.0, 1.0])
+
+
+def cone_normal(p):
+    r = math.hypot(p[0], p[1])
+    er = np.array([p[0] / r, p[1] / r, 0.0])
+    return (-er + K_HOP * EZ) / SQK, r
+
+
+def simulate_hopper():
+    sub = 40
+    dt = 1.0 / (C.FPS * sub)
+    a = math.radians(IMP_AZ)
+    er = np.array([math.cos(a), math.sin(a), 0.0])
+    et = np.array([-math.sin(a), math.cos(a), 0.0])
+    z_imp = Z_H0 + (IMP_R - R_THROAT) / K_HOP
+    n_imp = (-er + K_HOP * EZ) / SQK
+    v_imp = np.array([0.0, 0.0, IMP_VZ]) + et * IMP_VT
+    # orientation at impact: rolling frame (axis a = n x v after impact), flat side toward the wall
+    vn0 = v_imp @ n_imp
+    v_after = v_imp - (1 + E_REST) * vn0 * n_imp
+    _vt = v_after - (v_after @ n_imp) * n_imp           # impulsive Coulomb friction at the impact
+    _sp = np.linalg.norm(_vt)
+    v_after -= _vt / _sp * min(_sp, MU_IMP * (1 + E_REST) * abs(vn0))
+    v_after += et * IMP_KICK                            # tumbling spin converted to sideways roll
+    vt = v_after - (v_after @ n_imp) * n_imp
+    ax = np.cross(n_imp, vt)
+    ax /= np.linalg.norm(ax)
+    psi0 = 0.6
+    out, events = {}, []
+    # pre-impact: falling + tumbling into the impact orientation
+    tumble_ax = np.array([0.3, 1.0, 0.2])
+
+    def roll_R(ax, n, psi):
+        ev = np.cross(n, ax)
+        Y = math.cos(psi) * ev + math.sin(psi) * n
+        Z = -math.sin(psi) * ev + math.cos(psi) * n
+        return np.column_stack([ax, Y, Z])
+
+    R_imp = roll_R(ax, n_imp, psi0)
+    c_imp = support(R_imp, n_imp)
+    p_imp = er * IMP_R + EZ * z_imp + n_imp * c_imp
+    for f in range(1, F_IMP + 1):
+        t = (f - F_IMP) / C.FPS
+        P = p_imp + v_imp * t + 0.5 * np.array([0, 0, -G_SLOW]) * t * t
+        R = rot_axis(tumble_ax, 9.0 * t) @ R_imp
+        out[f] = (P, R)
+    events.append((F_IMP, abs(v_imp @ n_imp)))
+    p = er * IMP_R + EZ * z_imp + n_imp * C_ROLL   # dynamic centre (nominal radius)
+    v = v_after.copy()
+    psi, wpsi = psi0, np.linalg.norm(vt) / C_ROLL
+    f_throat = None
+    last_contact = True
+    for f in range(F_IMP + 1, F_AB + 25):
+        for _ in range(sub):
+            v[2] -= G_SLOW * dt
+            if f_throat is None:
+                n, r = cone_normal(p)
+                dist = -(r - (R_THROAT + K_HOP * (p[2] - Z_H0))) / SQK
+                contact = dist < C_ROLL + 1e-4
+                if contact:
+                    vn = v @ n
+                    if vn < 0:
+                        if vn < -10 and not last_contact:
+                            events.append((f, -vn))
+                        v -= (1 + (E_REST if vn < -10 else 0.0)) * vn * n
+                    vtt = v - (v @ n) * n
+                    sp = np.linalg.norm(vtt)
+                    if sp > 1e-6:
+                        v -= vtt / sp * min(sp, MU * G_SLOW * n[2] * dt)
+                        a_new = np.cross(n, vtt / sp)
+                        ax = ax + (a_new - ax) * 0.02          # smooth roll axis
+                        ax = ax - n * (ax @ n)
+                        ax /= np.linalg.norm(ax)
+                        wpsi = sp / C_ROLL
+                    p += n * (C_ROLL - dist)
+                last_contact = contact
+                psi += wpsi * dt
+                p += v * dt
+                if p[2] < Z_H0 + 0.30:
+                    f_throat = f
+            else:
+                rr = math.hypot(p[0], p[1])
+                if rr > 0.72:                     # slides down the throat wall
+                    p[0] *= 0.72 / rr
+                    p[1] *= 0.72 / rr
+                v[0] *= 0.96
+                v[1] *= 0.96
+                psi += wpsi * dt
+                wpsi *= 0.995
+                p += v * dt
+        n, r = cone_normal(p)
+        R = roll_R(ax, n, psi)
+        if f_throat is None:
+            dist = -(r - (R_THROAT + K_HOP * (p[2] - Z_H0))) / SQK
+            w = 1.0 - min(1.0, max(0.0, (dist - C_ROLL) / 0.25))
+            P = p + n * (support(R, n) - C_ROLL) * w
+        else:
+            P = p.copy()
+        out[f] = (P.copy(), R, v.copy())
+    return out, events, f_throat
+
+
+HOP, HOP_EVENTS, F_THROAT = simulate_hopper()
+print(f'[s03] hopper: throat at f{F_THROAT}, contacts {[(f, round(x, 1)) for f, x in HOP_EVENTS]}')
+
+# ---- setup B: drop onto the burr, ride a feeder pocket into the ring burr ----
+POCKET_U = 0.22
+Z_REST, Z_WEDGE = 2.95, 1.62
+F_SH = 86                 # crush frame
+
+
+def pocket_theta_b(z, k=0):
+    return 2 * math.pi * (k + POCKET_U + K_FL * z) / N_FL
+
+
+def cone_n(z, theta):
+    """Outward unit normal of the core cone (slope dr/dz = -0.41) at azimuth theta."""
+    nr, nz_ = 1.0, 0.41
+    L = math.hypot(nr, nz_)
+    return np.array([nr * math.cos(theta) / L, nr * math.sin(theta) / L, nz_ / L])
+
+
+def wedge_z(f):
+    u = C.remap(f, F_MOT0 + 2, F_SH)
+    return Z_REST + (Z_WEDGE - Z_REST) * (u * u * (3 - 2 * u)) ** 1.0
+
+
+# burr phase offset: pocket 0 centre sits CUT_LEAD deg before the right section plane at the crush
+CUT_LEAD = 7.0
+PHI0 = math.radians(CUT1 - CUT_LEAD) - burr_angle(F_SH) - pocket_theta_b(Z_WEDGE)
+
+
+def burr_world(f):
+    return PHI0 + burr_angle(f)
+
+
+def pocket_pose(f, z=None, wobble=0.0):
+    z = wedge_z(f) if z is None else z
+    th = burr_world(f) + pocket_theta_b(z)
+    n = cone_n(z, th)
+    # pocket tangent (down the helix)
+    dz = -0.01
+    th2 = burr_world(f) + pocket_theta_b(z + dz)
+    p1 = np.array([r_core(z) * math.cos(th), r_core(z) * math.sin(th), z])
+    p2 = np.array([r_core(z + dz) * math.cos(th2), r_core(z + dz) * math.sin(th2), z + dz])
+    R = frame_from(p2 - p1, n)
+    if wobble:
+        R = rot_axis(R[:, 1], wobble) @ R
+    sup = support(R, n)
+    P = p1 + n * sup
+    return P, R
+
+
+F_LAND = F_THROAT + 6
+P_land, R_land = pocket_pose(F_LAND, Z_REST)
+
+
+def bean_B(f):
+    """Hero bean world (P, R) for f > F_THROAT."""
+    if f <= F_THROAT + 1:
+        return HOP[f][0], HOP[f][1]
+    if f < F_LAND:
+        f0 = F_THROAT + 1
+        P0, R0, v0 = HOP[f0]
+        u = (f - f0) / (F_LAND - f0)
+        # Hermite: fall out of the throat (initial velocity) -> rest in the pocket
+        m0 = v0 / C.FPS * (F_LAND - f0)
+        h00, h10, h01 = 2 * u ** 3 - 3 * u ** 2 + 1, u ** 3 - 2 * u ** 2 + u, -2 * u ** 3 + 3 * u ** 2
+        P = h00 * P0 + h10 * m0 + h01 * P_land
+        q0 = Matrix(R0.tolist()).to_quaternion()
+        q1 = Matrix(R_land.tolist()).to_quaternion()
+        q = q0.slerp(q1, C.ease_out_cubic(u))
+        return P, np.array(q.to_matrix())
+    # resting (settle wobble), then carried by the burr down the pocket
+    tau = (f - F_LAND) / C.FPS
+    wob = 0.16 * math.exp(-9.0 * tau) * math.sin(2 * math.pi * 4.0 * tau)
+    wob += 0.05 * math.sin(f * 1.7) * C.smoothstep(C.remap(f, F_MOT0, F_MOT0 + 8))
+    return pocket_pose(f, wedge_z(f), wob)
+
+
+def bean_pose(f):
+    if f <= F_THROAT + 1:
+        return HOP[f][0], HOP[f][1]
+    return bean_B(f)
+
+
+C.bake_matrix(bean, lambda f: to_matrix(*bean_pose(min(f, F_SH))), 1, FRAMES)
+C.hide_between(bean, lambda f: f < F_SH)
+print(f'[s03] bean lands in pocket at f{F_LAND}, crush at f{F_SH}, land az '
+      f'{math.degrees(math.atan2(P_land[1], P_land[0])):.1f}')
+
+C.bake(SPIN, 'rotation_euler', lambda f: Euler((0, 0, burr_world(f))))
+C.bake(PINION, 'rotation_euler', lambda f: Euler((0, 0, -burr_world(f) * GEAR_RATIO)))
+
+# =============================================================================
+# FRACTURE: Voronoi cells of the roasted bean (fracture faces = lighter interior)
+# =============================================================================
+N_FRAG = 16
+
+
+def fracture_bean(seed=7):
+    rng = np.random.default_rng(seed)
+    src = C.make_bean('FracSrc', seed=7, detail='high', roast=ROAST)
+    kb = src.data.shape_keys.key_blocks['Roasted']
+    co = np.empty(len(kb.data) * 3, np.float32)
+    kb.data.foreach_get('co', co)
+    co = co.reshape(-1, 3)
+    src.shape_key_clear()
+    src.data.vertices.foreach_set('co', co.ravel())
+    src.data.update()
+    ext = co.max(0) - co.min(0)
+    # seeds: clustered toward the crush side (+X end enters the ring burr first) -> small chips there
+    pts = []
+    while len(pts) < N_FRAG:
+        q = rng.uniform(-0.5, 0.5, 3) * ext * 0.92
+        if (q[0] / (ext[0] * 0.5)) ** 2 + (q[1] / (ext[1] * 0.5)) ** 2 + (q[2] / (ext[2] * 0.5)) ** 2 < 0.8:
+            if q[0] > -0.1 or rng.random() < 0.55:
+                pts.append(q)
+    pts = np.array(pts)
+    frags = []
+    for i in range(N_FRAG):
+        bm = bmesh.new()
+        bm.from_mesh(src.data)
+        for j in range(N_FRAG):
+            if j == i:
+                continue
+            nrm = pts[j] - pts[i]
+            nrm /= np.linalg.norm(nrm)
+            mid = 0.5 * (pts[i] + pts[j])
+            geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+            bmesh.ops.bisect_plane(bm, geom=geom, plane_co=Vector(mid), plane_no=Vector(nrm),
+                                   clear_outer=True, dist=1e-5)
+            bnd = [e for e in bm.edges if e.is_boundary]
+            if bnd:
+                res = bmesh.ops.holes_fill(bm, edges=bnd, sides=0)
+                for fc in res['faces']:
+                    fc.material_index = 1
+                    fc.smooth = False
+            if len(bm.verts) < 4:
+                break
+        if len(bm.faces) < 4:
+            bm.free()
+            continue
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if f.material_index == 1 and len(f.verts) > 4])
+        me = bpy.data.meshes.new(f'Frag{i}')
+        bm.to_mesh(me)
+        bm.free()
+        vv = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get('co', vv)
+        vv = vv.reshape(-1, 3)
+        cen = vv.mean(0)
+        me.vertices.foreach_set('co', (vv - cen).ravel())
+        me.update()
+        ob = C.link(bpy.data.objects.new(f'Frag{i}', me))
+        C.assign(ob, bean.active_material, M_BEAN_IN)
+        for p_, mi in zip(me.polygons, [p.material_index for p in me.polygons]):
+            p_.material_index = mi
+        ob['roast'] = ROAST
+        vol = float(np.prod(vv.max(0) - vv.min(0)))
+        frags.append(dict(obj=ob, cen=cen.astype(np.float64), size=vol ** (1 / 3)))
+    bpy.data.objects.remove(src)
+    return frags
+
+
+FRAGS = fracture_bean()
+print(f'[s03] {len(FRAGS)} fragments, sizes {[round(fr["size"], 2) for fr in FRAGS]}')
+P_SH, R_SH = bean_pose(F_SH)
+_rng = random.Random(303)
+_sizes = sorted(fr['size'] for fr in FRAGS)
+for i, fr in enumerate(FRAGS):
+    p0 = P_SH + R_SH @ fr['cen']
+    fr['p0'] = p0
+    fr['r0'] = math.hypot(p0[0], p0[1])
+    fr['th0'] = math.atan2(p0[1], p0[0])
+    fr['z0'] = p0[2]
+    fr['k'] = _rng.uniform(0.55, 0.85)
+    fr['vd'] = _rng.uniform(0.03, 0.06) * (1.4 - fr['size'])
+    fr['w'] = _rng.uniform(0.3, 0.7)
+    fr['zend'] = _rng.uniform(0.35, 1.0)
+    fr['spin_ax'] = np.array([_rng.uniform(-1, 1) for _ in range(3)])
+    fr['spin'] = _rng.uniform(0.08, 0.25) * _rng.choice((-1, 1))
+    chip = fr['size'] <= _sizes[min(4, len(_sizes) - 1)] and fr['th0'] < math.radians(CUT1)
+    fr['hop'] = _rng.uniform(14.0, 26.0) if chip else 0.0     # cm/s upward pop
+    fr['out'] = _rng.uniform(4.0, 9.0) if chip else 0.0        # cm/s outward
+G_FR = G_SLOW / (C.FPS ** 2)    # cm / frame^2
+
+
+def frag_state(fr, f):
+    tau = f - F_SH
+    dphi = burr_angle(f) - burr_angle(F_SH)
+    # first frames: the pieces keep the bean's pocket velocity, then lag behind the burr (k < 1)
+    kk = 1.0 + (fr['k'] - 1.0) * C.smoothstep(tau / 5.0)
+    th = fr['th0'] + kk * dphi
+    hop_v = fr['hop'] / C.FPS
+    hop = max(0.0, hop_v * tau - 0.5 * G_FR * tau * tau) if fr['hop'] else 0.0
+    z = fr['z0'] - fr['vd'] * max(0.0, tau - 2.0) + hop
+    z_g = max(z, fr['zend'] - 0.05)
+    r_target = float(r_core(z_g) + (h_inner_max(z_g) + gap(z_g)) * fr['w'])
+    r = fr['r0'] + (r_target - fr['r0']) * C.smoothstep(tau / 6.0) + fr['out'] / C.FPS * min(tau, 6.0) * (hop > 0)
+    s = (z - fr['zend']) / max(0.2, fr['z0'] - fr['zend'])
+    s = max(0.0, min(1.0, s)) ** 0.6
+    s = min(s, 1.0)
+    R = rot_axis([0, 0, 1], th - fr['th0']) @ rot_axis(fr['spin_ax'], fr['spin'] * tau) @ R_SH
+    P = np.array([r * math.cos(th), r * math.sin(th), z])
+    return P, R, s
+
+
+for fr in FRAGS:
+    ob = fr['obj']
+
+    def mfn(f, fr=fr):
+        if f < F_SH:
+            return to_matrix(fr['p0'], R_SH)
+        P, R, s = frag_state(fr, f)
+        return to_matrix(P, R, max(s, 1e-3))
+
+    C.bake_matrix(ob, mfn, F_SH - 1, F_BC)
+    C.hide_between(ob, lambda f, fr=fr: F_SH <= f < F_BC and frag_state(fr, f)[2] > 0.04)
+
+# =============================================================================
+# GRANULES: instanced irregular grains on per-frame point clouds (pure functions of frame)
+# =============================================================================
+GRAIN_COLL = bpy.data.collections.new('S03Grains')
+scene.collection.children.link(GRAIN_COLL)
+GRAIN_COLL.hide_render = True
+GRAIN_COLL.hide_viewport = True
+_grng = np.random.default_rng(11)
+for gi in range(5):
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
+    sc = np.array([_grng.uniform(0.8, 1.2), _grng.uniform(0.7, 1.05), _grng.uniform(0.45, 0.75)])
+    for v in bm.verts:
+        v.co = Vector(np.array(v.co) * sc * _grng.uniform(0.82, 1.15))
+    me = bpy.data.meshes.new(f'Grain{gi}')
+    bm.to_mesh(me)
+    bm.free()
+    for p_ in me.polygons:
+        p_.use_smooth = False
+    gob = bpy.data.objects.new(f'Grain{gi}', me)
+    C.assign(gob, M_GROUNDS)
+    GRAIN_COLL.objects.link(gob)
+
+
+def grain_nodes():
+    ng = bpy.data.node_groups.new('S03GrainGN', 'GeometryNodeTree')
+    ng.interface.new_socket(name='Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
+    ng.interface.new_socket(name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    N, L = ng.nodes, ng.links.new
+    gin, gout = N.new('NodeGroupInput'), N.new('NodeGroupOutput')
+
+    def named(name, dtype):
+        n = N.new('GeometryNodeInputNamedAttribute')
+        n.data_type = dtype
+        n.inputs['Name'].default_value = name
+        return n.outputs['Attribute']
+
+    ci = N.new('GeometryNodeCollectionInfo')
+    ci.transform_space = 'ORIGINAL'
+    ci.inputs['Collection'].default_value = GRAIN_COLL
+    ci.inputs['Separate Children'].default_value = True
+    ci.inputs['Reset Children'].default_value = True
+    iop = N.new('GeometryNodeInstanceOnPoints')
+    L(gin.outputs[0], iop.inputs['Points'])
+    L(ci.outputs[0], iop.inputs['Instance'])
+    iop.inputs['Pick Instance'].default_value = True
+    L(named('var', 'INT'), iop.inputs['Instance Index'])
+    e2r = N.new('FunctionNodeEulerToRotation')
+    L(named('rot', 'FLOAT_VECTOR'), e2r.inputs[0])
+    L(e2r.outputs[0], iop.inputs['Rotation'])
+    L(named('scl', 'FLOAT_VECTOR'), iop.inputs['Scale'])
+    L(iop.outputs['Instances'], gout.inputs[0])
+    return ng
+
+
+GRAIN_GN = grain_nodes()
+
+
+def mat_to_euler_xyz(M):
+    """(N,3,3) rotation matrices -> (N,3) Blender XYZ Euler."""
+    cy = np.sqrt(M[:, 0, 0] ** 2 + M[:, 1, 0] ** 2)
+    x = np.arctan2(M[:, 2, 1], M[:, 2, 2])
+    y = np.arctan2(-M[:, 2, 0], cy)
+    z = np.arctan2(M[:, 1, 0], M[:, 0, 0])
+    return np.stack([x, y, z], -1)
+
+
+def streak_rot_scale(vel, size, spin, stretch_max=7.0):
+    """Instance rotation (local Z along velocity) and scale (stretched by the 0.5-frame shutter)."""
+    n = len(vel)
+    sp = np.linalg.norm(vel, axis=1)
+    d = np.where(sp[:, None] > 1e-6, vel / np.maximum(sp, 1e-9)[:, None], np.array([0, 0, 1.0]))
+    ref = np.where(np.abs(d[:, 2:3]) < 0.9, np.array([0, 0, 1.0]), np.array([1.0, 0, 0]))
+    x = np.cross(ref, d)
+    x /= np.linalg.norm(x, axis=1)[:, None]
+    y = np.cross(d, x)
+    cs, sn = np.cos(spin)[:, None], np.sin(spin)[:, None]
+    x2 = cs * x + sn * y
+    y2 = -sn * x + cs * y
+    M = np.stack([x2, y2, d], -1)
+    rot = mat_to_euler_xyz(M)
+    stretch = np.clip(1.0 + sp / (2.0 * size), 1.0, stretch_max)
+    scl = np.stack([size, size, size * stretch], -1) if n else np.zeros((0, 3))
+    return rot, scl
+
+
+def make_cloud(name):
+    me = bpy.data.meshes.new(name)
+    ob = C.link(bpy.data.objects.new(name, me))
+    mod = ob.modifiers.new('Grains', 'NODES')
+    mod.node_group = GRAIN_GN
+    ob.cycles.use_motion_blur = False
+    return ob
+
+
+def set_cloud(ob, P, rot, scl, var):
+    me = ob.data
+    me.clear_geometry()
+    n = len(P)
+    if n == 0:
+        me.update()
+        return
+    me.vertices.add(n)
+    me.vertices.foreach_set('co', np.asarray(P, np.float32).ravel())
+    for nm, typ, data in (('rot', 'FLOAT_VECTOR', rot), ('scl', 'FLOAT_VECTOR', scl), ('var', 'INT', var)):
+        at = me.attributes.get(nm) or me.attributes.new(nm, typ, 'POINT')
+        at.data.foreach_set('vector' if typ == 'FLOAT_VECTOR' else 'value',
+                            np.asarray(data, np.float32 if typ != 'INT' else np.int32).ravel())
+    me.update()
+
+
+# ---- B: powder inside the burr gap -> discharge ring ----
+N_PB = 30000
+_r = np.random.default_rng(5)
+nb_burst = int(N_PB * 0.3)
+PB_TS = np.concatenate([F_SH + _r.exponential(5.0, nb_burst), _r.uniform(F_SH + 4, F_BC + 2, N_PB - nb_burst)])
+PB_TH = np.concatenate([math.radians(CUT1) + _r.normal(0, 0.10, nb_burst), _r.uniform(0, 2 * math.pi, N_PB - nb_burst)])
+PB_Z = np.concatenate([_r.normal(Z_WEDGE, 0.18, nb_burst), _r.uniform(0.5, 2.0, N_PB - nb_burst)]).clip(0.2, 2.2)
+PB_K = _r.uniform(0.35, 0.8, N_PB)
+PB_VD = _r.uniform(0.03, 0.08, N_PB)
+PB_W = _r.uniform(0.05, 0.55, N_PB)
+PB_SIZE = np.clip(_r.lognormal(math.log(0.013), 0.35, N_PB), 0.006, 0.035)
+PB_VR = _r.uniform(0.02, 0.08, N_PB)
+PB_K2 = _r.uniform(0.15, 0.45, N_PB)
+PB_LIFE = _r.uniform(6.0, 28.0, N_PB)
+PB_SPIN = _r.uniform(0, 2 * math.pi, N_PB)
+PB_VAR = _r.integers(0, 5, N_PB)
+G_F = G_SLOW / C.FPS ** 2
+_PHI_ARR = np.array(_PHI)
+
+
+def phi_np(f):
+    f = np.clip(f, 1.0, FRAMES + 1.0)
+    i = np.floor(f).astype(int)
+    t = f - i
+    return _PHI_ARR[i - 1] * (1 - t) + _PHI_ARR[i] * t
+
+
+def powderB_pos(f):
+    """World positions of all B powder grains at (fractional) frame f, and alive mask."""
+    tau = f - PB_TS
+    alive = tau >= 0
+    tau = np.maximum(tau, 0)
+    phi_s = phi_np(PB_TS)
+    z = PB_Z - PB_VD * tau
+    t_exit = PB_Z / PB_VD
+    in_gap = tau < t_exit
+    zg = np.maximum(z, 0.0)
+    th = PB_TH + PB_K * (phi_np(f) - phi_s)
+    r = r_core(zg) + (h_inner_max(zg) + gap(zg)) * PB_W
+    # exit: fall into the discharge ring, swept round by the fins
+    t2 = np.maximum(tau - t_exit, 0)
+    phi_e = phi_np(PB_TS + t_exit)
+    th2 = PB_TH + PB_K * (phi_e - phi_s) + PB_K2 * (phi_np(f) - phi_e)
+    r2 = np.minimum(r_core(0.0) + gap(0.0) + PB_VR * t2, 3.28)
+    z2 = np.maximum(-0.5 * G_F * t2 * t2, Z_FLOOR - 0.0) + PB_SIZE * 0.6
+    th = np.where(in_gap, th, th2)
+    r = np.where(in_gap, r, r2)
+    z = np.where(in_gap, z, z2)
+    alive &= (tau < t_exit + PB_LIFE)
+    P = np.stack([r * np.cos(th), r * np.sin(th), z], -1)
+    return P, alive
+
+
+def update_powderB(f):
+    if not (F_SH <= f < F_BC):
+        set_cloud(CLOUD_B, [], [], [], [])
+        return
+    P, al = powderB_pos(float(f))
+    P0, _ = powderB_pos(f - 0.5)
+    # only grains that can be seen: inside the open wedge, or in the gap slits behind the section planes
+    th = np.degrees(np.arctan2(P[:, 1], P[:, 0]))
+    vis = al & (th > CUT0 - 25) & (th < CUT1 + 25)
+    P, V = P[vis], (P - P0)[vis]
+    rot, scl = streak_rot_scale(V, PB_SIZE[vis], PB_SPIN[vis], 5.0)
+    set_cloud(CLOUD_B, P, rot, scl, PB_VAR[vis])
+
+
+CLOUD_B = make_cloud('PowderB')
+
+# ---- C: chute flow -> free-fall stream -> mound in the basket ----
+F_FLOW0 = F_SH + 16          # first grounds reach the chute lip region
+V_C = 0.55                   # slide speed on the chute (cm / frame)
+G_CF = G_C / C.FPS ** 2
+PF_FLOOR = A.BASKET_FLOOR_Z
+R_WALL = 2.83
+H_END = 1.75
+ALPHA = math.radians(36.0)
+
+
+def w2l(x, y):
+    return (y - PF_C.y), -(x - PF_C.x)
+
+
+def l2w(xl, yl):
+    return PF_C.x - yl, PF_C.y + xl
+
+
+# landing point of the stream centre (ballistic from the lip) -> heap centre
+_v0 = np.array(CH_DIR) * V_C
+_tl = (-_v0[2] + math.sqrt(_v0[2] ** 2 + 2 * G_CF * (CH_LIP.z - (PF_C.z + PF_FLOOR + 0.9)))) / G_CF
+LAND_X = CH_LIP.x + _v0[0] * _tl
+HEAP_C = np.array(w2l(min(LAND_X, PF_C.x + 1.0), 0.0))
+print(f'[s03] stream lands at x={LAND_X:.2f} (basket centre {PF_C.x:.2f}), heap centre local {HEAP_C}')
+F_HEAP0 = F_FLOW0 + 12
+
+
+def heap_H(f):
+    u = np.clip((np.asarray(f, float) - F_HEAP0) / (FRAMES - F_HEAP0), 0.0, 1.2)
+    return H_END * u ** (1.0 / 2.6)
+
+
+def heap_R(H):
+    return np.maximum(H, 1e-4) / math.tan(ALPHA) * 1.25
+
+
+def heap_prof(x):
+    x = np.clip(x, 0.0, 1.0)
+    return (1.0 - x) ** 1.35 * (1.0 + 0.35 * x)
+
+
+_nrng = np.random.default_rng(21)
+_NK = _nrng.normal(0, 1, (7, 2)) * np.array([[5.0, 5.0]])
+_NP = _nrng.uniform(0, 2 * math.pi, 7)
+_NA = 1.0 / (1 + np.arange(7)) ** 0.7
+
+
+def heap_noise(xl, yl):
+    n = np.zeros_like(xl)
+    for k in range(7):
+        n += _NA[k] * np.sin(_NK[k, 0] * xl + _NK[k, 1] * yl + _NP[k])
+    return n / _NA.sum()
+
+
+def heap_z_local(xl, yl, f):
+    H = heap_H(f)
+    R = heap_R(H)
+    rho = np.hypot(xl - HEAP_C[0], yl - HEAP_C[1])
+    x = rho / R
+    h = H * heap_prof(x)
+    h = h + 0.07 * np.minimum(1.0, H / 0.6) * heap_noise(xl, yl) * np_ss(0.0, 0.25, h)
+    return PF_FLOOR + np.maximum(h, 0.0)
+
+
+def heap_z_world(xw, yw, f):
+    xl, yl = w2l(xw, yw)
+    return PF_C.z + heap_z_local(xl, yl, f)
+
+
+# mound surface mesh (fixed topology polar grid around the heap centre)
+NRM, NAM = 64, 256
+
+
+def mound_verts(f):
+    H = float(heap_H(f))
+    R = float(heap_R(H))
+    ang = np.linspace(0, 2 * math.pi, NAM, endpoint=False)
+    u = np.stack([np.cos(ang), np.sin(ang)], -1)
+    cu = u @ HEAP_C
+    dwall = -cu + np.sqrt(cu ** 2 - HEAP_C @ HEAP_C + R_WALL ** 2)
+    rmax = np.minimum(R, dwall)
+    t = (np.arange(NRM + 1) / NRM)[:, None]
+    rho = (t ** 0.9) * rmax[None, :]
+    xl = HEAP_C[0] + rho * u[None, :, 0]
+    yl = HEAP_C[1] + rho * u[None, :, 1]
+    zl = heap_z_local(xl, yl, f) + 0.006
+    return np.stack([xl, yl, zl], -1).reshape(-1, 3)
+
+
+def build_mound():
+    V = mound_verts(FRAMES)
+    quads = grid_quads(NRM + 1, NAM, wrap_c=True)
+    ob = mesh_np('Mound', V, quads, mats=[M_GROUNDS], smooth_angle=80)
+    ob.parent = pf['root']
+    return ob
+
+
+MOUND = build_mound()
+_gr = np.random.default_rng(31)
+NMV = (NRM + 1) * NAM
+MG_JIT = _gr.normal(0, 0.018, (NMV, 2))
+MG_SIZE = np.clip(_gr.lognormal(math.log(0.026), 0.35, NMV), 0.012, 0.06)
+MG_ROT = _gr.uniform(0, 2 * math.pi, (NMV, 3))
+MG_VAR = _gr.integers(0, 5, NMV)
+
+
+def update_mound(f):
+    H = float(heap_H(f))
+    if f < F_BC - 1 or H < 0.03:
+        MOUND.hide_render = True
+        set_cloud(CLOUD_M, [], [], [], [])
+        return
+    MOUND.hide_render = False
+    V = mound_verts(f)
+    MOUND.data.vertices.foreach_set('co', V.astype(np.float32).ravel())
+    MOUND.data.update()
+    # granules sit on the vertices (stable indices -> no flicker); world coords for the cloud
+    xl = V[:, 0] + MG_JIT[:, 0]
+    yl = V[:, 1] + MG_JIT[:, 1]
+    zl = heap_z_local(xl, yl, f) + MG_SIZE * 0.35
+    keep = np.hypot(xl, yl) < R_WALL - 0.03
+    xw, yw = l2w(xl, yl)
+    P = np.stack([xw, yw, PF_C.z + zl], -1)[keep]
+    set_cloud(CLOUD_M, P, MG_ROT[keep], np.repeat(MG_SIZE[keep, None], 3, 1), MG_VAR[keep])
+
+
+CLOUD_M = make_cloud('MoundGrains')
+
+# stream particles
+_sr = np.random.default_rng(44)
+RATE = 700.0                  # grains / frame at full flow
+
+
+def flow_rate(f):
+    ramp = np.clip((f - F_FLOW0) / 14.0, 0, 1)
+    puls = 1.0 + 0.30 * np.sin(f * 0.83 + 0.5) * np.sin(f * 0.31) + 0.15 * np.sin(f * 2.1)
+    return RATE * ramp * ramp * (3 - 2 * ramp) * puls
+
+
+_fg = np.arange(F_FLOW0, FRAMES + 2, 0.25)
+_cdf = np.concatenate([[0], np.cumsum(flow_rate(_fg[:-1]) * 0.25)])
+N_ST = int(_cdf[-1])
+ST_TS = np.interp(np.sort(_sr.uniform(0, _cdf[-1], N_ST)), _cdf, _fg) - 12.0   # spawn on the chute
+ST_V = V_C * _sr.uniform(0.82, 1.18, N_ST)
+ST_Y = np.clip(_sr.normal(0, 0.17, N_ST), -0.55, 0.55)
+ST_SIZE = np.clip(_sr.lognormal(math.log(0.022), 0.38, N_ST), 0.01, 0.07)
+ST_H = np.abs(_sr.normal(0, 0.05, N_ST)) + ST_SIZE * 0.5
+ST_VJ = _sr.normal(0, 1, (N_ST, 3)) * np.array([0.03, 0.035, 0.03])
+ST_SPIN = _sr.uniform(0, 2 * math.pi, N_ST)
+ST_VAR = _sr.integers(0, 5, N_ST)
+ST_SETTLE = _sr.uniform(1.0, 9.0, N_ST)
+ST_ROLL = _sr.uniform(0.0, 0.35, N_ST)
+EY = np.array([0, 1.0, 0])
+_CS, _CD, _CU = np.array(CH_START), np.array(CH_DIR), np.array(CH_UP)
+ST_TLIP = CH_LEN / ST_V
+ST_LIP = _CS + _CD * CH_LEN + EY * ST_Y[:, None] + _CU * ST_H[:, None]
+ST_V0 = _CD * ST_V[:, None] + ST_VJ
+
+
+def _fall(t2):
+    return ST_LIP + ST_V0 * t2[:, None] + 0.5 * np.array([0, 0, -G_CF]) * (t2 * t2)[:, None]
+
+
+def stream_tau_hit():
+    """Time after leaving the lip when each grain meets the (growing) mound surface (fixed point)."""
+    t = np.full(N_ST, 4.0)
+    for _ in range(6):
+        P = _fall(t)
+        zt = heap_z_world(P[:, 0], P[:, 1], ST_TS + ST_TLIP + t) + ST_SIZE * 0.4
+        dz = ST_LIP[:, 2] - zt
+        vz = -ST_V0[:, 2]
+        t = (-vz + np.sqrt(vz * vz + 2 * G_CF * np.maximum(dz, 0))) / G_CF
+    return t
+
+
+ST_THIT = stream_tau_hit()
+ST_HIT = _fall(ST_THIT)
+
+
+def stream_pos(f):
+    tau = f - ST_TS
+    alive = (tau >= 0) & (tau < ST_TLIP + ST_THIT + ST_SETTLE)
+    on_chute = tau < ST_TLIP
+    t2 = tau - ST_TLIP
+    flying = (~on_chute) & (t2 < ST_THIT)
+    P = np.empty((N_ST, 3))
+    sl = np.maximum(tau, 0) * ST_V
+    P[:] = _CS + _CD * sl[:, None] + EY * ST_Y[:, None] + _CU * ST_H[:, None]
+    Pf = _fall(np.clip(t2, 0, None))
+    P[flying] = Pf[flying]
+    settled = (~on_chute) & (~flying)
+    if settled.any():
+        t3 = np.clip(t2 - ST_THIT, 0, None)
+        hx, hy = ST_HIT[:, 0], ST_HIT[:, 1]
+        cx, cy = l2w(HEAP_C[0], HEAP_C[1])
+        dx, dy = hx - cx, hy - cy
+        dl = np.maximum(np.hypot(dx, dy), 1e-3)
+        roll = ST_ROLL * np.minimum(t3, 4.0) / 4.0
+        x = hx + dx / dl * roll
+        y = hy + dy / dl * roll
+        z = heap_z_world(x, y, f) + ST_SIZE * 0.4
+        P[settled] = np.stack([x, y, z], -1)[settled]
+    return P, alive
+
+
+def update_stream(f):
+    if f < F_BC - 1:
+        set_cloud(CLOUD_S, [], [], [], [])
+        return
+    P, al = stream_pos(float(f))
+    P0, _ = stream_pos(f - 0.5)
+    V = P - P0
+    P, V = P[al], V[al]
+    rot, scl = streak_rot_scale(V, ST_SIZE[al], ST_SPIN[al], 8.0)
+    set_cloud(CLOUD_S, P, rot, scl, ST_VAR[al])
+
+
+CLOUD_S = make_cloud('Stream')
+
+
+@bpy.app.handlers.persistent
+def _s03_frame_handler(sc, depsgraph=None):
+    f = sc.frame_current
+    update_powderB(f)
+    update_stream(f)
+    update_mound(f)
+
+
+for h in list(bpy.app.handlers.frame_change_pre):
+    if getattr(h, '__name__', '') == '_s03_frame_handler':
+        bpy.app.handlers.frame_change_pre.remove(h)
+bpy.app.handlers.frame_change_pre.append(_s03_frame_handler)
+print(f'[s03] stream grains {N_ST}, powder grains {N_PB}')
+
+# =============================================================================
+# COLLAR CLICKS (servo-turned, ball detent: 2 notches of 9 deg toward finer)
+# =============================================================================
+
+
+def collar_deg(f):
+    a = 0.0
+    for fc in F_CLICK:
+        u = C.remap(f, fc - 4, fc)
+        a -= 9.0 * C.ease_in_cubic(u) if f <= fc else 9.0
+        if f > fc:
+            tau = (f - fc) / C.FPS
+            a += 0.9 * math.exp(-22.0 * tau) * math.sin(2 * math.pi * 9.0 * tau)
+    return a
+
+
+C.bake(COLLAR, 'rotation_euler', lambda f: Euler((0, 0, math.radians(collar_deg(f)))))
+
+# =============================================================================
+# CAMERAS
+# =============================================================================
+
+
+def look(cam_loc, tgt):
+    return cam_loc, tgt
+
+
+camA, tgtA, focA = C.camera_rig(loc=(0, -40, 30), target=(0, 0, 10), lens=85, fstop=16)
+camA.name = 'CamA_Hopper'
+
+
+IMP_PT = Vector(HOP[F_IMP][0])
+
+
+def camA_pose(f):
+    """Crane: tight on the falling bean and its impact, then pull back and tilt down to the
+    throat + collar while the bean spirals in."""
+    u = C.ease_in_out_sine(C.remap(f, 9, 34))
+    u2 = C.remap(f, 34, F_AB + 6)
+    # tilt down with the falling bean (smoothed), then onto the throat + collar
+    zb = HOP[max(1, min(f, F_IMP))][0][2]
+    t0 = IMP_PT + Vector((0.0, -0.6, 0.0))
+    t0.z = C.lerp(IMP_PT.z, zb, 0.75) - 0.6
+    t1 = Vector((0.0, 0.3, 4.75))
+    tgt = t0.lerp(t1, u) + Vector((0, 0, -0.4 * u2))
+    az = math.radians(C.lerp(-104.0, -97.0, u))
+    el = math.radians(C.lerp(27.0, 41.0, u))
+    dist = C.lerp(28.0, 49.0, u) * (1.0 - 0.05 * u2)
+    cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
+    return cam, tgt
+
+
+def bean_center(f):
+    return Vector(bean_pose(min(f, F_SH))[0])
+
+
+C.bake_loc(camA, lambda f: camA_pose(f)[0], 1, F_AB)
+C.bake_loc(tgtA, lambda f: camA_pose(f)[1], 1, F_AB)
+C.bake_loc(focA, lambda f: bean_center(f) if f <= F_THROAT else bean_center(F_THROAT), 1, F_AB)
+
+camB, tgtB, focB = C.camera_rig(loc=(0, -40, 5), target=(0, 0, 0), lens=50, fstop=11)
+camB.name = 'CamB_Burrs'
+CRUSH = Vector((2.35 * math.cos(math.radians(CUT1)), 2.35 * math.sin(math.radians(CUT1)), Z_WEDGE))
+
+
+def camB_pose(f):
+    u = C.ease_in_out_sine(C.remap(f, F_AB, F_SH + 2))
+    u2 = C.remap(f, F_SH + 2, F_BC)
+    tgt0 = Vector((0.2, 0.0, -1.0))
+    tgt1 = CRUSH + Vector((-0.9, -0.3, -0.35))
+    tgt = tgt0.lerp(tgt1, u)
+    az = math.radians(C.lerp(-98.0, -110.0, u) - 5.0 * u2)
+    el = math.radians(C.lerp(13.0, 17.0, u))
+    dist = math.exp(C.lerp(math.log(34.0), math.log(19.0), u)) * (1.0 - 0.08 * u2)
+    cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
+    return cam, tgt
+
+
+C.bake_loc(camB, lambda f: camB_pose(f)[0], F_AB, F_BC)
+C.bake_loc(tgtB, lambda f: camB_pose(f)[1], F_AB, F_BC)
+C.bake_loc(focB, lambda f: camB_pose(f)[1].lerp(CRUSH, C.smoothstep(C.remap(f, F_AB + 8, F_SH))), F_AB, F_BC)
+C.bake(camB.data, 'lens', lambda f: C.lerp(50.0, 80.0, C.ease_in_out_sine(C.remap(f, F_AB, F_SH + 2))), F_AB, F_BC)
+C.bake(camB.data.dof, 'aperture_fstop', lambda f: C.lerp(14.0, 25.0, C.ease_in_out_sine(C.remap(f, F_AB, F_SH))) / 100.0,
+       F_AB, F_BC)
+
+camC, tgtC, focC = C.camera_rig(loc=(0, -40, 0), target=(0, 0, 0), lens=85, fstop=14)
+camC.name = 'CamC_Stream'
+STREAM_MID = Vector((CH_LIP.x + 1.2, 0.0, CH_LIP.z - 2.6))
+
+
+def camC_pose(f):
+    u = C.ease_in_out_sine(C.remap(f, F_BC, FRAMES + 10))
+    tgt = STREAM_MID + Vector((0.6, 0.0, C.lerp(-0.6, -1.0, u)))
+    az, el = math.radians(C.lerp(-74.0, -80.0, u)), math.radians(C.lerp(13.0, 16.0, u))
+    dist = C.lerp(36.0, 28.0, u)
+    cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
+    return cam, tgt
+
+
+C.bake_loc(camC, lambda f: camC_pose(f)[0], F_BC, FRAMES)
+C.bake_loc(tgtC, lambda f: camC_pose(f)[1], F_BC, FRAMES)
+C.bake_loc(focC, lambda f: STREAM_MID + Vector((0.4, 0, -0.8)), F_BC, FRAMES)
+
+for nm, fr_, cam in (('A_hopper', 1, camA), ('B_burrs', F_AB, camB), ('C_stream', F_BC, camC)):
+    m = scene.timeline_markers.new(nm, frame=fr_)
+    m.camera = cam
+scene.camera = camA
+
+# =============================================================================
+# LIGHTS (per setup; energies keyed on/off at the cuts)
+# =============================================================================
+
+
+def on_A(f):
+    return 1.0 if f < F_AB else 0.0
+
+
+def on_B(f):
+    return 1.0 if F_AB <= f < F_BC else 0.0
+
+
+def on_C(f):
+    return 1.0 if f >= F_BC else 0.0
+
+
+def bake_energy(obj, fn):
+    base = obj.data.energy
+    C.bake(obj.data, 'energy', lambda f: base * fn(f))
+    C.bake(obj, 'hide_render', lambda f: fn(f) <= 0.0)
+
+
+HOP_C = Vector((0, 0, 7.5))
+# funnel: soft source front-left high -> bright far wall fading to a dark near wall
+keyA = C.area_light('KeyA', HOP_C + C.orbit((0, 0, 0), 40, -150, 48), HOP_C, (18, 10), 0.38, 5600)
+rimAL = C.area_light('RimAL', HOP_C + C.orbit((0, 0, 0), 35, 145, 18), HOP_C, (1.0, 30), 2.2, 7000, spread_deg=35)
+rimAR = C.area_light('RimAR', HOP_C + C.orbit((0, 0, 0), 35, 25, 20), HOP_C, (1.0, 30), 2.2, 7000, spread_deg=35)
+colA = C.area_light('CollarA', Vector((0, 0, 4.3)) + C.orbit((0, 0, 0), 30, -60, 8), Vector((0, 0, 4.3)), (6, 3),
+                    0.7, 6000)
+for L_ in (keyA, rimAL, rimAR, colA):
+    bake_energy(L_, on_A)
+# hero bean: its own small key + back rim (light-linked to the bean only)
+BEAN_ONLY = bpy.data.collections.new('S03BeanOnly')
+BEAN_ONLY.objects.link(bean)
+beanKeyA = C.area_light('BeanKeyA', HOP_C + C.orbit((0, 0, 0), 30, -120, 55), HOP_C, (4, 4), 1.0, 5600)
+beanRimA = C.area_light('BeanRimA', HOP_C + C.orbit((0, 0, 0), 30, 80, 35), HOP_C, (3, 6), 3.0, 7000)
+for L_ in (beanKeyA, beanRimA):
+    L_.light_linking.receiver_collection = BEAN_ONLY
+    bake_energy(L_, on_A)
+# the strips only draw edges (rim chamfer, collar, bean), not the big blasted bowl
+NOT_BOWL = bpy.data.collections.new('S03NotBowl')
+NOT_BOWL.objects.link(hopper)
+NOT_BOWL.collection_objects[0].light_linking.link_state = 'EXCLUDE'
+for L_ in (rimAL, rimAR, colA):
+    L_.light_linking.receiver_collection = NOT_BOWL
+
+BUR_C = Vector((0, 0, 0.8))
+# key from front-left high (lights the right-hand section + burr flutes), a softer front-right
+# source for the left-hand section, a low front light into the gear chamber, edge strips behind
+keyB = C.area_light('KeyB', BUR_C + C.orbit((0, 0, 0), 28, -150, 38), BUR_C, (6, 6), 1.1, 5600)
+secB = C.area_light('SecB', BUR_C + C.orbit((0, 0, 0), 28, -30, 22), BUR_C, (6, 6), 0.55, 5600)
+gearB = C.area_light('GearB', Vector((0, 0, -4.3)) + C.orbit((0, 0, 0), 22, -95, 10), Vector((0, 0, -4.3)), (5, 2),
+                     0.9, 6000)
+rimBL = C.area_light('RimBL', BUR_C + C.orbit((0, 0, 0), 30, 150, 12), BUR_C, (0.8, 24), 2.5, 7000, spread_deg=40)
+rimBR = C.area_light('RimBR', BUR_C + C.orbit((0, 0, 0), 30, 20, 14), BUR_C, (0.8, 24), 2.2, 7000, spread_deg=40)
+topB = C.area_light('TopB', BUR_C + Vector((0, -6, 34)), BUR_C, (10, 10), 0.25, 6000)
+for L_ in (keyB, secB, gearB, rimBL, rimBR, topB):
+    bake_energy(L_, on_B)
+# edge strips only on the rotating steel (burr flutes, gear) -- the graphite housing stays dark
+EDGE_B = bpy.data.collections.new('S03EdgeB')
+for o in [inner_burr, crown, nut, carrier, gear, hub, shaft, pinion, ring_burr]:
+    EDGE_B.objects.link(o)
+rimBL.light_linking.receiver_collection = EDGE_B
+rimBR.light_linking.receiver_collection = EDGE_B
+# the bean and its fragments: small dedicated key + rim (light-linked)
+BEAN_B = bpy.data.collections.new('S03BeanFrags')
+BEAN_B.objects.link(bean)
+for fr in FRAGS:
+    BEAN_B.objects.link(fr['obj'])
+beanKeyB = C.area_light('BeanKeyB', CRUSH + C.orbit((0, 0, 0), 14, -140, 40), CRUSH, (2.5, 2.5), 1.6, 5600)
+beanRimB = C.area_light('BeanRimB', CRUSH + C.orbit((0, 0, 0), 14, 60, 40), CRUSH, (2, 5), 2.5, 7000)
+for L_ in (beanKeyB, beanRimB):
+    L_.light_linking.receiver_collection = BEAN_B
+    bake_energy(L_, on_B)
+
+ST_C = Vector((PF_C.x, 0, PF_C.z + 1.0))
+keyC = C.area_light('KeyC', ST_C + C.orbit((0, 0, 0), 30, -140, 45), ST_C, (14, 10), 1.2, 5600)
+backC = C.area_light('BackC', ST_C + C.orbit((0, 0, 0), 30, 70, 20), ST_C + Vector((-1, 0, 2)), (8, 12), 3.0, 6500)
+rimCR = C.area_light('RimCR', ST_C + C.orbit((0, 0, 0), 30, 15, 12), ST_C, (0.8, 24), 2.5, 7000, spread_deg=40)
+topC = C.area_light('TopC', ST_C + Vector((0, -4, 32)), ST_C, (14, 14), 0.35, 6000)
+for L_ in (keyC, backC, rimCR, topC):
+    bake_energy(L_, on_C)
+
+WORLD_STR = {'A': 0.22, 'B': 0.45, 'C': 0.45}
+C.bake(_env.inputs['Strength'], 'default_value',
+       lambda f: WORLD_STR['A'] if f < F_AB else WORLD_STR['B'] if f < F_BC else WORLD_STR['C'])
+for fc in C.fcurves_of(WORLD):
+    for kp in fc.keyframe_points:
+        kp.interpolation = 'CONSTANT'
+
+# =============================================================================
+# EVENTS
+# =============================================================================
+EVENTS = [{"t": F_IMP, "kind": "tick", "desc": "hero bean hits the funnel wall", "intensity": 0.7}]
+for (fe, vn) in HOP_EVENTS[1:3]:
+    EVENTS.append({"t": int(fe), "kind": "tick", "desc": "bean bounces on the funnel wall",
+                   "intensity": round(min(0.5, vn / 60.0), 2)})
+EVENTS += [
+    {"t": F_CLICK[0], "kind": "click", "desc": "grind collar detent, notch 1", "intensity": 0.6},
+    {"t": F_CLICK[1], "kind": "click", "desc": "grind collar detent, notch 2", "intensity": 0.6},
+    {"t": F_THROAT, "kind": "whoosh", "end": F_LAND, "desc": "bean drops through the throat", "intensity": 0.25},
+    {"t": F_LAND, "kind": "tick", "desc": "bean lands on the burr crown", "intensity": 0.4},
+    {"t": F_MOT0, "kind": "motor", "end": FRAMES, "desc": "motor spin-up (ramp to full speed at f%d) and run" % F_MOT1,
+     "intensity": 0.7},
+    {"t": F_SH, "kind": "impact", "desc": "bean crushed between the burrs", "intensity": 0.9},
+    {"t": F_SH, "kind": "grind", "end": FRAMES, "desc": "burrs grinding", "intensity": 0.8},
+    {"t": F_FLOW0, "kind": "pour_dry", "end": FRAMES, "desc": "grounds stream from the chute into the basket",
+     "intensity": 0.6},
+]
+EVENTS.sort(key=lambda e: e['t'])
+
+if os.environ.get("S03_DBG"):
+    exec(open(os.environ["S03_DBG"]).read())
+C.finalize(SHOT, args, events=EVENTS)
