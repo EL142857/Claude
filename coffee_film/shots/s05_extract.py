@@ -565,9 +565,9 @@ parent_keep([puck], pf_root)
 def pf_state(f):
     """(z, yaw_deg) of the portafilter root."""
     if f <= F_RISE1:
-        u = C.remap(f, F_RISE0 - 12, F_RISE1)         # already moving on frame 1
-        u = C.ease_out_cubic(u)
-        z = C.lerp(Z_G - 6.5, Z_G - RAMP - 0.004, u)
+        u = C.remap(f, F_RISE0 - 5, F_RISE1)          # already moving on frame 1
+        u = C.smootherstep(0.5 + 0.5 * u) * 2.0 - 1.0  # decelerating servo, eased into the seat
+        z = C.lerp(Z_G - 7.0, Z_G - RAMP - 0.004, u)
         return z, YAW_IN
     if f <= F_ROT0:
         return Z_G - RAMP - 0.004, YAW_IN
@@ -777,7 +777,7 @@ C._linearize(M_STREAM.node_tree)
 # CAMERAS
 # =============================================================================
 # ---- setup A: low angle, portafilter rises and locks ----
-camA, tgtA, focA = C.camera_rig(loc=(0, -30, 4), target=(0, 0, Z_G - 1.5), lens=50, fstop=11)
+camA, tgtA, focA = C.camera_rig(loc=(0, -30, 4), target=(0, 0, Z_G - 1.5), lens=60, fstop=11)
 camA.name = 'CamA_Lock'
 
 
@@ -785,10 +785,10 @@ def camA_pose(f):
     """Low, from the left side, looking up into the collar; slow arc + rise.  The handle
     swings across the frame (front-left -> front) as the bayonet locks."""
     u = C.ease_in_out_sine(C.remap(f, 1, F_B))
-    az = math.radians(C.lerp(-176.0, -160.0, u))
-    el = math.radians(C.lerp(-12.0, -7.0, u))
-    dist = C.lerp(40.0, 34.0, u)
-    tgt = Vector((0.0, -1.5, Z_G - C.lerp(1.2, 0.2, u)))
+    az = math.radians(C.lerp(-172.0, -156.0, u))
+    el = math.radians(C.lerp(-11.0, -7.0, u))
+    dist = C.lerp(33.0, 29.0, u)
+    tgt = Vector((0.0, -0.9, Z_G - C.lerp(1.3, 0.6, u)))
     cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
     return cam, tgt
 
@@ -879,7 +879,7 @@ GC = Vector((0, 0, Z_G - 0.5))
 keyA = C.area_light('KeyA', GC + C.orbit((0, 0, 0), 40, -110, 22), GC, (26, 16), 0.55, 6000)
 rimAL = C.area_light('RimAL', GC + C.orbit((0, 0, 0), 30, 75, 8), GC, (1.2, 26), 4.0, 7000, spread_deg=40)
 rimAR = C.area_light('RimAR', GC + C.orbit((0, 0, 0), 30, -15, 4), GC, (1.2, 26), 3.5, 7000, spread_deg=40)
-underA = C.area_light('UnderA', GC + Vector((-12, -12, -22)), GC, (18, 18), 0.3, 5600)
+underA = C.area_light('UnderA', GC + Vector((-16, -10, -20)), GC + Vector((0, 0, -1.5)), (22, 14), 0.6, 5600)
 topA = C.area_light('TopA', GC + Vector((0, -4, 30)), GC, (24, 24), 0.12, 6000)
 for L in (keyA, rimAL, rimAR, underA, topA):
     bake_energy(L, on_A)
@@ -946,7 +946,17 @@ no_panel.collection_objects[0].light_linking.link_state = 'EXCLUDE'
 for L in (keyA, rimAL, rimAR, topA, keyC, rimCR, rimCL, keyB, stripB, glintB):
     L.light_linking.receiver_collection = no_panel
 no_panel.objects.link(dial)          # B lights hit the ticks / numbers, the black dial face stays black
-no_panel.collection_objects[1].light_linking.link_state = 'EXCLUDE'
+no_panel.objects.link(neck)
+no_panel.objects.link(flange)
+for co in no_panel.collection_objects:
+    co.light_linking.link_state = 'EXCLUDE'
+# the A key only shapes the portafilter + collar; the mirror-turned group body takes it as a clipped stripe
+no_body = bpy.data.collections.new('S05NoBody')
+for o in (panel, gbody, neck, flange):
+    no_body.objects.link(o)
+for co in no_body.collection_objects:
+    co.light_linking.link_state = 'EXCLUDE'
+keyA.light_linking.receiver_collection = no_body
 
 # =============================================================================
 # EVENTS
