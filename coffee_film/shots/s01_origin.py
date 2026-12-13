@@ -46,7 +46,7 @@ F_CUT = 70                 # setup A (macro) -> setup B (reveal)
 F_OPEN0, F_OPEN1 = 108, 127  # servo move: lever + blades (lever hits stop at F_OPEN1)
 PSI_CLOSED, PSI_SWING = -25.0, 30.0   # lever angle about iris axis (deg)
 THETA_OPEN = 42.0          # blade rotation about own pivot at full open (deg)
-G_EFF = 981.0 * 0.42 ** 2  # deliberate slow-motion fall (~0.42x speed)
+G_EFF = 981.0 * 0.33 ** 2  # deliberate slow-motion fall (~1/3 speed, ~107 cm/s^2)
 
 
 def lever_u(f):
@@ -319,12 +319,13 @@ cut.display_type = 'WIRE'
 bo = plate.modifiers.new('Hole', 'BOOLEAN')
 bo.operation = 'DIFFERENCE'
 bo.object = cut
+plate.modifiers.move(len(plate.modifiers) - 1, 0)   # cut first, then bevel (+harden normals): flat shading
 
 # =============================================================================
 # HOUSING (fixed)
 # =============================================================================
-SLOT_A0 = PSI_CLOSED - 5.0          # slot spans the lever travel (+ lever half-width)
-SLOT_A1 = PSI_CLOSED + PSI_SWING + 5.0
+SLOT_A0 = PSI_CLOSED - 5.6          # slot spans the lever travel (+ lever half-width);
+SLOT_A1 = PSI_CLOSED + PSI_SWING + 4.85  # the lever's flank lands on this end face at full open
 low_prof = C.round_corners([(1.75, 0.0), (3.95, 0.0), (3.95, 0.22), (3.60, 0.22), (3.60, 0.47), (1.75, 0.47)],
                            [0, 0.0, 0.03, 0.02, 0.012, 0.0], 2, closed=True)
 C.lathe('HousingLower', low_prof, 192, M_TURN_HOUSING, closed=True)
@@ -340,7 +341,7 @@ C.polar_array(scr, 8, radius=3.3, start_deg=22.5)
 # counterbore shadow rings under screws (thin dark washers seen as split lines)
 # fixed orange index mark on the housing top face, pointing at the scale (front, -Y)
 IDX_ANG = -90.0
-tri = [(3.02, 0.0), (3.24, -0.075), (3.24, 0.075)]
+tri = [(3.01, 0.0), (3.29, -0.1), (3.29, 0.1)]
 prism('IndexMark', tri, 1.05 - 0.004, 1.05 + 0.0015, M_INDEX, bevel=0.0, rot=(0, 0, IDX_ANG))
 # small engraved housing legend
 LEG_A = -140.0
@@ -692,12 +693,14 @@ camA.name = 'CamA_Macro'
 
 
 def camA_pose(f):
+    """Motion-control slider: starts tight on the +X tip, glides along the bean to the
+    crease centre while easing back a little, so the whole crease resolves by the cut."""
     u = C.ease_in_out_sine(C.remap(f, 1, F_CUT - 1))
-    s_ax = 0.30 - 0.36 * u           # along the bean axis: tip (+) -> crease centre
-    tgt = BEAN_C + AXIS * s_ax + Vector((0, 0, 0.12 - 0.04 * u))
-    az = math.radians(-108 + 10 * u)
-    el = math.radians(27 - 3 * u)
-    dist = 3.6 - 0.25 * u
+    s_ax = C.lerp(0.40, -0.03, u)                  # along the bean axis: tip -> crease centre
+    tgt = BEAN_C + AXIS * s_ax + Vector((0, 0, C.lerp(0.08, 0.06, u)))
+    az = math.radians(C.lerp(-104.0, -97.0, u))
+    el = math.radians(C.lerp(30.0, 27.0, u))
+    dist = C.lerp(3.1, 3.75, u)
     cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
     return cam, tgt
 
@@ -705,7 +708,7 @@ def camA_pose(f):
 scene.frame_set(1)
 C.bake_loc(camA, lambda f: camA_pose(f)[0], 1, F_CUT)
 C.bake_loc(tgtA, lambda f: camA_pose(f)[1], 1, F_CUT)
-C.bake_loc(focA, lambda f: surface_focus(*camA_pose(f)), 1, F_CUT)
+C.bake_loc(focA, lambda f: surface_focus(camA_pose(f)[0], camA_pose(f)[1] - Vector((0, 0, 0.10))), 1, F_CUT)
 
 # ---- setup B: low over the engraved scale -> crane up to the whole iris ----
 camB, tgtB, focB = C.camera_rig(loc=(0, -30, 20), target=(0, 0, 0.8), lens=100, fstop=8)
@@ -808,8 +811,8 @@ keyB = C.area_light('KeyB', IR + C.orbit((0, 0, 0), 42, 72, 33), IR, (34, 7), 0.
 bake_energy(keyB, lambda f: on_B(f) * (0.25 + 0.75 * C.smoothstep(C.remap(f, 80, 100))))
 topB = C.area_light('TopB', IR + Vector((-4, -6, 40)), IR, (16, 16), 0.16, 5600)
 bake_energy(topB, on_B)
-beanB = C.area_light('BeanKeyB', IR + C.orbit((0, 0, 0), 14, -150, 62), IR + Vector((0, 0, 0.2)), (3, 3), 0.45, 5600)
-bake_energy(beanB, lambda f: on_B(f) * (1.0 - C.smoothstep(C.remap(f, 116, 124))))
+beanB = C.area_light('BeanKeyB', IR + C.orbit((0, 0, 0), 14, -175, 42), IR + Vector((0, 0, 0.2)), (3, 3), 0.2, 5600)
+bake_energy(beanB, on_B)
 rimBL = C.area_light('RimBL', IR + C.orbit((0, 0, 0), 30, 150, 9), IR, (0.8, 24), 3.5, 7000, spread_deg=40)
 bake_energy(rimBL, on_B)
 rimBR = C.area_light('RimBR', IR + C.orbit((0, 0, 0), 30, 12, 11), IR, (0.8, 24), 3.0, 7000, spread_deg=40)
@@ -826,7 +829,7 @@ C.bake_loc(rimBR, rimBR_loc, F_CUT, FRAMES)
 C.bake(rimBR, 'rotation_euler', lambda f: aim_e(rimBR_loc(f), IR), F_CUT, FRAMES)
 # low horizon behind the iris, linked to the scale ring only: while the camera is low the
 # engraved face reads as bright steel with dark ticks; fades out as the camera cranes up
-horB = C.area_light('HorizonB', IR + C.orbit((0, 0, 0), 30, 60, 19), IR, (12, 5), 0.38, 6000)
+horB = C.area_light('HorizonB', IR + C.orbit((0, 0, 0), 30, 60, 19), IR, (12, 5), 0.14, 6000)
 bake_energy(horB, lambda f: on_B(f) * (1.0 - C.smoothstep(C.remap(f, 82, 100))))
 ll = bpy.data.collections.new('HorizonReceivers')
 for ob in [sr, ticks] + [o for o in bpy.data.objects if o.name.startswith('Num')]:
