@@ -37,7 +37,7 @@ SHOT, FRAMES = 's01_origin', 144
 args = C.parse_args()
 C.reset_scene()
 scene = C.setup_scene(FRAMES, args.quality, args.samples, args.res)
-C.setup_world()
+C.setup_world(strength=0.45)
 
 # =============================================================================
 # TIMING
@@ -188,32 +188,62 @@ def pip(px, py, poly):
 # MATERIALS (shot-local variants)
 # =============================================================================
 def mat_blued(name='BluedSteel'):
-    """Heat-blued spring steel: thin-film oxide over steel, fine rolling grain."""
+    """Heat-blued spring steel leaf: thin-film oxide (~54 nm) over steel, satin face with
+    faint rolling lines along object X, and polished (low-roughness) edge chamfers so the
+    blade edges glint."""
     m, new = C._new_material(name)
     if not new:
         return m
     nb = C.NB(m.node_tree)
     tc = nb.n('ShaderNodeTexCoord')
+    geo = nb.n('ShaderNodeNewGeometry')
+    sep = nb.n('ShaderNodeSeparateXYZ')
+    nb.link(geo, 'Normal', sep, 'Vector')
+    edge = nb.maprange(nb.math('ABSOLUTE', nb.out(sep, 'Z')), 0.97, 0.85, 0.0, 1.0)   # 1 on chamfers / sides
     mp = nb.n('ShaderNodeMapping', Scale=(1.0, 1.0, 1.0))
     nb.link(tc, 'Object', mp, 'Vector')
-    nz = nb.n('ShaderNodeTexNoise', Scale=3.0, Detail=3.0, Roughness=0.5)
-    nb.link(mp, 'Vector', nz, 'Vector')
-    fine = nb.n('ShaderNodeTexNoise', Scale=900.0, Detail=1.0, Roughness=0.5)
+    fine = nb.n('ShaderNodeTexNoise', Scale=1400.0, Detail=1.0, Roughness=0.5)
     nb.link(tc, 'Object', fine, 'Vector')
     bsdf = nb.n('ShaderNodeBsdfPrincipled', Metallic=1.0)
-    C.sock(bsdf, 'Base Color').default_value = (0.30, 0.31, 0.34, 1.0)
-    nb.t.links.new(nb.maprange(nb.out(nz, 'Factor'), 0.3, 0.7, 0.16, 0.26), C.sock(bsdf, 'Roughness'))
-    th = nb.maprange(nb.out(nz, 'Factor'), 0.25, 0.75, 255.0, 300.0, interp='LINEAR')
-    nb.t.links.new(th, C.sock(bsdf, 'Thin Film Thickness'))
+    C.sock(bsdf, 'Base Color').default_value = (0.20, 0.205, 0.22, 1.0)
+    nb.t.links.new(nb.maprange(edge, 0.0, 1.0, 0.30, 0.10, interp='LINEAR'), C.sock(bsdf, 'Roughness'))
+    C.sock(bsdf, 'Thin Film Thickness').default_value = 54.0
     C.sock(bsdf, 'Thin Film IOR').default_value = 2.3
-    nb.t.links.new(C._bump(nb, nb.out(fine, 'Factor'), 0.04, 0.005), C.sock(bsdf, 'Normal'))
+    nb.t.links.new(C._bump(nb, nb.out(fine, 'Factor'), 0.03, 0.004), C.sock(bsdf, 'Normal'))
+    C._finish(nb, bsdf)
+    return m
+
+
+def mat_turned_fine(name, color=(0.80, 0.80, 0.81), rough=0.15, scale=1.0, aniso=0.75):
+    """Clean lathe finish: fine regular concentric grooves (spherical rings about the object
+    origin = circles on faces), radial-tangent anisotropy -> bow-tie highlights."""
+    m, new = C._new_material(name)
+    if not new:
+        return m
+    nb = C.NB(m.node_tree)
+    tc = nb.n('ShaderNodeTexCoord')
+    w1 = nb.n('ShaderNodeTexWave', wave_type='RINGS', rings_direction='SPHERICAL', wave_profile='SIN',
+              Scale=240.0 * scale, Distortion=0.12, Detail=1.0)
+    nb.link(tc, 'Object', w1, 'Vector')
+    w2 = nb.n('ShaderNodeTexWave', wave_type='RINGS', rings_direction='SPHERICAL', wave_profile='SAW',
+              Scale=19.0 * scale, Distortion=0.6, Detail=2.0)
+    nb.link(tc, 'Object', w2, 'Vector')
+    h = nb.math('ADD', nb.math('MULTIPLY', nb.out(w1, 'Factor'), 0.75), nb.math('MULTIPLY', nb.out(w2, 'Factor'), 0.25))
+    bsdf = nb.n('ShaderNodeBsdfPrincipled', Metallic=1.0)
+    C.sock(bsdf, 'Base Color').default_value = (*color, 1.0)
+    nb.t.links.new(nb.maprange(nb.out(w2, 'Factor'), 0.0, 1.0, rough * 0.85, rough * 1.2, interp='LINEAR'),
+                   C.sock(bsdf, 'Roughness'))
+    tg = nb.n('ShaderNodeTangent', direction_type='RADIAL', axis='Z')
+    nb.link(tg, 'Tangent', bsdf, 'Tangent')
+    C.sock(bsdf, 'Anisotropic').default_value = aniso
+    nb.t.links.new(C._bump(nb, h, 0.03, 0.005), C.sock(bsdf, 'Normal'))
     C._finish(nb, bsdf)
     return m
 
 
 M_PLATE = C.mat_anodized('PlateAnod', color=(0.032, 0.034, 0.038), rough=0.36)
-M_TURN = C.mat_turned_steel('S01Turned', scale=2.2, rough=0.16)
-M_TURN_HOUSING = C.mat_turned_steel('S01TurnedHousing', scale=1.6, rough=0.22)
+M_TURN = mat_turned_fine('S01Turned', rough=0.13)
+M_TURN_HOUSING = mat_turned_fine('S01TurnedHousing', color=(0.74, 0.745, 0.75), rough=0.2, scale=0.8)
 M_POLISH = C.mat_metal('S01Polished', (0.86, 0.86, 0.87), 0.07, 'turned', scale=3.0)
 M_ENGRAVE = C.mat_engrave('S01Engrave', color=(0.012, 0.012, 0.013))
 M_INDEX = C.mat_section('S01IndexOrange')
@@ -374,8 +404,8 @@ ticks.parent = rot_ring
 for k in range(12):
     a = IDX_ANG + 30.0 * k
     lab = (-30 * k) % 360
-    rr = 2.64
-    t = C.text(f'Num{k}', str(lab), size=0.15, mat=M_ENGRAVE, font=C.FONT_SANS, extrude=0.0006,
+    rr = 2.69
+    t = C.text(f'Num{k}', str(lab), size=0.21, mat=M_ENGRAVE, font=C.FONT_SANS, extrude=0.0006,
                loc=(rr * math.cos(math.radians(a)), rr * math.sin(math.radians(a)), ZT + 0.0008),
                rot=(0, 0, a + 90.0), parent=rot_ring)
 # brass lever through the housing slot (built along +X, rotated to PSI_CLOSED)
@@ -500,7 +530,7 @@ for i in range(N_BL):
     ob = C.link(bpy.data.objects.new(f'Blade{i}', me))
     C.assign(ob, M_BLADE)
     bv = ob.modifiers.new('Bevel', 'BEVEL')
-    bv.width = 0.007
+    bv.width = 0.009
     bv.segments = 2
     bv.limit_method = 'ANGLE'
     bv.angle_limit = math.radians(40)
@@ -549,6 +579,8 @@ co = np.array([v.co[:] for v in bean.data.vertices])
 co_flip = co * np.array([1.0, -1.0, -1.0])
 ctr = (co_flip.max(0) + co_flip.min(0)) / 2
 co_flip -= np.array([ctr[0], ctr[1], 0.0])
+BEAN_ZMIN, BEAN_ZMAX = float(co_flip[:, 2].min()), float(co_flip[:, 2].max())
+BEAN_ZC = 0.5 * (BEAN_ZMIN + BEAN_ZMAX)            # bean centre relative to its origin
 bottom_sel = co_flip[:, 2] < co_flip[:, 2].min() + 0.32
 samp = co_flip[bottom_sel][::3]
 
@@ -627,7 +659,7 @@ def bean_matrix(f):
         roll = 1.8 * tt
     zc = bean_z[f]
     # rotate about the bean's centre (approx 0.2 above its lowest point)
-    piv = Vector((0, 0, 0.2))
+    piv = Vector((0, 0, BEAN_ZC))
     Mrot = bean_rot_matrix(yaw, pitch, roll)
     M = Matrix.Translation((0, 0, zc)) @ Matrix.Translation(piv) @ Mrot @ Matrix.Translation(-piv)
     flip = Matrix.Rotation(math.radians(180), 4, 'X')
@@ -639,60 +671,78 @@ C.bake_matrix(bean, bean_matrix)
 # =============================================================================
 # CAMERAS
 # =============================================================================
-BEAN_C = Vector((0, 0, REST_Z + 0.2))
+BEAN_C = Vector((0, 0, REST_Z + BEAN_ZC))
+print(f'[s01] bean centre {BEAN_C}, height {BEAN_ZMAX - BEAN_ZMIN:.3f}')
 yaw_r = math.radians(BEAN_YAW)
-AXIS = Vector((math.cos(yaw_r), math.sin(yaw_r), 0))
-camA, tgtA, focA = C.camera_rig(loc=(0, -5, 2), target=BEAN_C, lens=100, fstop=22)
+AXIS = Vector((math.cos(yaw_r), math.sin(yaw_r), 0))       # bean long axis
+bpy.context.view_layer.update()
+
+
+def surface_focus(cam_loc, tgt):
+    """Point where the view ray hits the bean (static before F_OPEN0) -> crisp macro focus."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    d = (Vector(tgt) - Vector(cam_loc)).normalized()
+    hit, loc, *_ = scene.ray_cast(dg, Vector(cam_loc), d)
+    return loc if hit else Vector(tgt)
+
+
+# ---- setup A: extreme macro slide along the bean (tip -> crease) ----
+camA, tgtA, focA = C.camera_rig(loc=(0, -5, 2), target=BEAN_C, lens=100, fstop=32)
 camA.name = 'CamA_Macro'
 
 
 def camA_pose(f):
     u = C.ease_in_out_sine(C.remap(f, 1, F_CUT - 1))
-    s = 0.36 - 0.36 * u           # along the bean axis: tip (+) -> crease centre
-    tgt = BEAN_C + AXIS * s + Vector((0, 0, 0.05))
-    az = math.radians(-112 + 8 * u)
-    el = math.radians(26 - 4 * u)
-    dist = 4.6 - 0.5 * u
+    s_ax = 0.30 - 0.36 * u           # along the bean axis: tip (+) -> crease centre
+    tgt = BEAN_C + AXIS * s_ax + Vector((0, 0, 0.12 - 0.04 * u))
+    az = math.radians(-108 + 10 * u)
+    el = math.radians(27 - 3 * u)
+    dist = 3.6 - 0.25 * u
     cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
     return cam, tgt
 
 
-C.bake_loc(camA, lambda f: camA_pose(f)[0])
-C.bake_loc(tgtA, lambda f: camA_pose(f)[1])
-C.bake_loc(focA, lambda f: camA_pose(f)[1])
+scene.frame_set(1)
+C.bake_loc(camA, lambda f: camA_pose(f)[0], 1, F_CUT)
+C.bake_loc(tgtA, lambda f: camA_pose(f)[1], 1, F_CUT)
+C.bake_loc(focA, lambda f: surface_focus(*camA_pose(f)), 1, F_CUT)
 
+# ---- setup B: low over the engraved scale -> crane up to the whole iris ----
 camB, tgtB, focB = C.camera_rig(loc=(0, -30, 20), target=(0, 0, 0.8), lens=100, fstop=8)
 camB.name = 'CamB_Reveal'
-SCALE_PT = Vector((0.0, -2.55, ZT))
-T_END = Vector((0.55, 0.9, 0.55))
+SCALE_PT = Vector((2.69 * math.cos(math.radians(-120)), 2.69 * math.sin(math.radians(-120)), ZT))
+T_START = Vector((-0.9, -1.5, 1.05))
+T_END = Vector((-0.9, 0.25, 0.5))
 
 
 def camB_u(f):
     x = C.remap(f, F_CUT, 106)
-    return 0.92 * C.smootherstep(x) + 0.08 * C.remap(f, F_CUT, FRAMES)
+    return 0.93 * C.smootherstep(x) + 0.07 * C.remap(f, F_CUT, FRAMES)
 
 
 def camB_pose(f):
     u = camB_u(f)
-    tgt = C.lerp(BEAN_C, T_END, C.smoothstep(C.remap(u, 0.0, 0.9)))
-    tgt = Vector(tgt)
-    az = math.radians(C.lerp(-90.0, -104.0, u))
-    el = math.radians(C.lerp(8.0, 50.0, C.smoothstep(u)))
-    dist = math.exp(C.lerp(math.log(9.5), math.log(36.0), C.ease_in_out_sine(min(1.0, u / 0.92))))
-    dist *= 1.0 - 0.06 * C.remap(f, 106, FRAMES)
+    k = C.smoothstep(C.remap(u, 0.0, 0.85))
+    tgt = Vector(C.lerp(T_START, T_END, k))
+    az = math.radians(C.lerp(-122.0, -106.0, C.smoothstep(u)))
+    el = math.radians(C.lerp(22.0, 44.0, C.smoothstep(u)))
+    dist = math.exp(C.lerp(math.log(7.0), math.log(40.0), C.ease_in_out_sine(min(1.0, u / 0.93))))
+    dist *= 1.0 - 0.07 * C.remap(f, 104, FRAMES)
     cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
     return cam, tgt
 
 
 def focB_loc(f):
-    r = C.smootherstep(C.remap(f, 76, 94))
-    return Vector(C.lerp(SCALE_PT, BEAN_C, r))
+    r = C.smootherstep(C.remap(f, 75, 93))
+    p = Vector(C.lerp(SCALE_PT, BEAN_C, r))
+    # settle the focus slightly below the bean, on the blade plane, for the release
+    return p + Vector((0, 0, -0.25 * C.smoothstep(C.remap(f, 100, 112))))
 
 
 C.bake_loc(camB, lambda f: camB_pose(f)[0], F_CUT, FRAMES)
 C.bake_loc(tgtB, lambda f: camB_pose(f)[1], F_CUT, FRAMES)
 C.bake_loc(focB, focB_loc, F_CUT, FRAMES)
-C.bake(camB.data.dof, 'aperture_fstop', lambda f: C.lerp(5.6, 11.0, C.smoothstep(C.remap(f, 80, 106))) / 100.0,
+C.bake(camB.data.dof, 'aperture_fstop', lambda f: C.lerp(11.0, 9.0, C.smoothstep(C.remap(f, 84, 106))) / 100.0,
        F_CUT, FRAMES)
 
 mA = scene.timeline_markers.new('A_macro', frame=1)
@@ -702,7 +752,7 @@ mB.camera = camB
 scene.camera = camA
 
 # =============================================================================
-# LIGHTS
+# LIGHTS  (two setups; each light's energy is keyed on / off at the cut)
 # =============================================================================
 
 
@@ -719,39 +769,69 @@ def bake_energy(obj, fn):
     C.bake(obj.data, 'energy', lambda f: base * fn(f))
 
 
-# --- setup A: macro (strip sweep over the bean) ---
-stripA = C.area_light('StripA', BEAN_C + Vector((0, 4, 4)), BEAN_C, (0.35, 7.0), 2.2, 6500)
-
-
-def stripA_loc(f):
-    u = C.ease_in_out_sine(C.remap(f, 1, F_CUT - 1))
-    az = math.radians(C.lerp(30.0, 120.0, u))
-    el = math.radians(C.lerp(40.0, 48.0, u))
-    return BEAN_C + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * 6.0
-
-
-def aim_q(src, dst):
+def aim_e(src, dst):
     return (Vector(dst) - Vector(src)).to_track_quat('-Z', 'Y').to_euler()
 
 
-C.bake_loc(stripA, stripA_loc)
-C.bake(stripA, 'rotation_euler', lambda f: aim_q(stripA_loc(f), BEAN_C))
+# --- setup A: macro.  Soft top-front key, narrow strip sweeping over the skin, cool rim ---
+keyA = C.area_light('KeyA', BEAN_C + C.orbit((0, 0, 0), 9, -175, 38), BEAN_C, (4.0, 4.0), 0.2, 5600)
+bake_energy(keyA, on_A)
+stripA = C.area_light('StripA', BEAN_C + Vector((0, 0, 6)), BEAN_C, (0.32, 7.0), 2.4, 6500)
+FAR = Vector((math.cos(math.radians(72)), math.sin(math.radians(72)), 0))
+
+
+def stripA_loc(f):
+    """Strip 6 cm above, travelling along the bean axis so its highlight glides tip -> crease."""
+    u = C.ease_in_out_sine(C.remap(f, 1, F_CUT - 1))
+    return BEAN_C + AXIS * C.lerp(1.9, -1.6, u) + FAR * 2.2 + Vector((0, 0, 5.6))
+
+
+def stripA_rot(f):
+    p = stripA_loc(f)
+    z = (p - BEAN_C).normalized()
+    x = (AXIS - z * AXIS.dot(z)).normalized()
+    y = z.cross(x)
+    return Matrix((x, y, z)).transposed().to_euler()
+
+
+C.bake_loc(stripA, stripA_loc, 1, F_CUT)
+C.bake(stripA, 'rotation_euler', stripA_rot, 1, F_CUT)
 bake_energy(stripA, on_A)
-rimA = C.area_light('RimA', BEAN_C + Vector((1.5, 7, 1.2)), BEAN_C, (6.0, 0.6), 4.0, 7000)
+rimA = C.area_light('RimA', BEAN_C + C.orbit((0, 0, 0), 7, 85, 10), BEAN_C, (7.0, 0.2), 3.0, 7000)
 bake_energy(rimA, on_A)
-fillA = C.area_light('FillA', BEAN_C + Vector((-4, -6, 5)), BEAN_C, (5, 5), 0.25, 5600)
-bake_energy(fillA, on_A)
 
 # --- setup B: reveal / release ---
-IR = Vector((0.3, 0.6, 0.7))
-keyB = C.area_light('KeyB', IR + C.orbit((0, 0, 0), 40, 80, 46), IR, (30, 12), 1.1, 6000)
-bake_energy(keyB, on_B)
-rimBL = C.area_light('RimBL', IR + C.orbit((0, 0, 0), 30, 150, 12), IR, (1.2, 22), 3.0, 7000, spread_deg=50)
+IR = Vector((0.0, 0.0, 0.8))
+# soft gradient source opposite the camera, just below the mirror direction of the flat faces:
+# the far half of the turned faces / blades catches it, the near half falls off to graphite
+keyB = C.area_light('KeyB', IR + C.orbit((0, 0, 0), 42, 72, 33), IR, (34, 7), 0.75, 6000)
+bake_energy(keyB, lambda f: on_B(f) * (0.25 + 0.75 * C.smoothstep(C.remap(f, 80, 100))))
+topB = C.area_light('TopB', IR + Vector((-4, -6, 40)), IR, (16, 16), 0.16, 5600)
+bake_energy(topB, on_B)
+beanB = C.area_light('BeanKeyB', IR + C.orbit((0, 0, 0), 14, -150, 62), IR + Vector((0, 0, 0.2)), (3, 3), 0.45, 5600)
+bake_energy(beanB, lambda f: on_B(f) * (1.0 - C.smoothstep(C.remap(f, 116, 124))))
+rimBL = C.area_light('RimBL', IR + C.orbit((0, 0, 0), 30, 150, 9), IR, (0.8, 24), 3.5, 7000, spread_deg=40)
 bake_energy(rimBL, on_B)
-rimBR = C.area_light('RimBR', IR + C.orbit((0, 0, 0), 30, 25, 14), IR, (1.2, 22), 3.0, 7000, spread_deg=50)
+rimBR = C.area_light('RimBR', IR + C.orbit((0, 0, 0), 30, 12, 11), IR, (0.8, 24), 3.0, 7000, spread_deg=40)
 bake_energy(rimBR, on_B)
-fillB = C.area_light('FillB', IR + C.orbit((0, 0, 0), 40, -140, 40), IR, (25, 25), 0.18, 5600)
-bake_energy(fillB, on_B)
+
+
+def rimBR_loc(f):
+    # slow azimuth drift during the open hold: glints run along the blade edges
+    az = 12.0 + 26.0 * C.smoothstep(C.remap(f, 112, FRAMES))
+    return IR + C.orbit((0, 0, 0), 30, az, 11)
+
+
+C.bake_loc(rimBR, rimBR_loc, F_CUT, FRAMES)
+C.bake(rimBR, 'rotation_euler', lambda f: aim_e(rimBR_loc(f), IR), F_CUT, FRAMES)
+# low horizon behind the iris, linked to the scale ring only: while the camera is low the
+# engraved face reads as bright steel with dark ticks; fades out as the camera cranes up
+horB = C.area_light('HorizonB', IR + C.orbit((0, 0, 0), 30, 60, 19), IR, (12, 5), 0.38, 6000)
+bake_energy(horB, lambda f: on_B(f) * (1.0 - C.smoothstep(C.remap(f, 82, 100))))
+ll = bpy.data.collections.new('HorizonReceivers')
+for ob in [sr, ticks] + [o for o in bpy.data.objects if o.name.startswith('Num')]:
+    ll.objects.link(ob)
+horB.light_linking.receiver_collection = ll
 
 # =============================================================================
 # EVENTS
@@ -764,5 +844,15 @@ EVENTS = [
     {"t": int(round(F_RELEASE)), "kind": "whoosh", "end": int(round(F_RELEASE)) + 10,
      "desc": "bean drops through the aperture into darkness", "intensity": 0.5},
 ]
+
+if os.environ.get('S01_PROJ'):
+    from bpy_extras.object_utils import world_to_camera_view
+    for fr in (70, 106, 144):
+        scene.frame_set(fr)
+        cam = camA if fr < F_CUT else camB
+        pts = {'ctr': (0, 0, 1.0), 'left': (-3.95, 0, 0.2), 'front': (0, -3.95, 0.2), 'frontleft': (-2.8, -2.8, 0.2),
+               'right': (3.95, 0, 0.2), 'back': (0, 3.95, 1.0), 'pin': tuple(pin_world(fr))}
+        out = {k: tuple(round(c, 3) for c in world_to_camera_view(scene, cam, Vector(v))[:2]) for k, v in pts.items()}
+        print('[proj]', fr, out)
 
 C.finalize(SHOT, args, events=EVENTS)

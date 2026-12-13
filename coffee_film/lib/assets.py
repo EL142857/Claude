@@ -65,7 +65,7 @@ PF_BODY_R_OUT = 3.74
 PF_BODY_BOTTOM = -1.92
 PF_LUG_ANGLES = (0.0, 180.0)
 PF_LUG_WIDTH = 38.0             # degrees of arc per lug
-PF_LUG_R = 4.34                 # lug tip radius
+PF_LUG_R = 4.40                 # lug tip radius
 PF_HANDLE_DROP = 12.0           # degrees below horizontal
 PF_HANDLE_ORIGIN = (0.0, -3.16, -0.98)
 
@@ -266,7 +266,33 @@ def mat_basket():
 
 
 def mat_walnut():
-    return C.mat_wood('A_Walnut', dark=(0.022, 0.010, 0.0055), light=(0.105, 0.050, 0.024), rough=0.33)
+    """Oiled walnut, straight grain running along object Z.  Unlike C.mat_wood the growth-ring
+    centre is offset far from the handle axis, so the turned surface cuts the rings into long
+    stripes (as a real handle turned from a plank does)."""
+    m, new = C._new_material('A_Walnut')
+    if not new:
+        return m
+    nb = C.NB(m.node_tree)
+    tc = nb.n('ShaderNodeTexCoord')
+    mp = nb.n('ShaderNodeMapping', Location=(5.5, 2.0, 0.0), Scale=(1.0, 1.0, 0.11))
+    nb.link(tc, 'Object', mp, 'Vector')
+    wv = nb.n('ShaderNodeTexWave', wave_type='RINGS', rings_direction='Z', wave_profile='SAW',
+              Scale=1.45, Distortion=2.2, Detail=3.0)
+    C.sock(wv, 'Detail Scale').default_value = 1.4
+    nb.link(mp, 'Vector', wv, 'Vector')
+    fine = nb.n('ShaderNodeTexNoise', Scale=9.0, Detail=4.0, Roughness=0.6)
+    nb.link(mp, 'Vector', fine, 'Vector')
+    g = nb.math('ADD', nb.math('MULTIPLY', nb.out(wv, 'Factor'), 0.8), nb.math('MULTIPLY', nb.out(fine, 'Factor'), 0.2))
+    col = nb.ramp(g, [(0.0, (0.016, 0.008, 0.0045)), (0.35, (0.045, 0.022, 0.011)), (0.7, (0.085, 0.043, 0.021)),
+                      (1.0, (0.030, 0.015, 0.008))])
+    bsdf = nb.n('ShaderNodeBsdfPrincipled')
+    nb.t.links.new(col, C.sock(bsdf, 'Base Color'))
+    nb.t.links.new(nb.maprange(g, 0.0, 1.0, 0.42, 0.32, interp='LINEAR'), C.sock(bsdf, 'Roughness'))
+    C.sock(bsdf, 'Coat Weight').default_value = 0.18
+    C.sock(bsdf, 'Coat Roughness').default_value = 0.2
+    nb.t.links.new(C._bump(nb, g, 0.08, 0.01), C.sock(bsdf, 'Normal'))
+    C._finish(nb, bsdf)
+    return m
 
 
 def mat_brass():
@@ -279,7 +305,7 @@ def mat_cap_steel():
 
 def mat_tamper_steel():
     """Tamper base: mirror-ish turned stainless (rings readable in macro)."""
-    return C.mat_metal('A_TamperSteel', (0.82, 0.82, 0.83), 0.11, 'turned', scale=0.3, aniso=0.65)
+    return C.mat_metal('A_TamperSteel', (0.82, 0.82, 0.83), 0.15, 'turned', scale=0.3, aniso=0.65)
 
 
 def mat_knurl_dark():
@@ -398,13 +424,13 @@ def _pf_body_section(bottomless=True):
 
 def _pf_lug(name, center_deg, mat):
     w = PF_LUG_WIDTH
-    prof = C.round_corners([(3.62, -0.62), (PF_LUG_R, -0.62), (PF_LUG_R, -0.13), (3.62, -0.13)],
-                           [0.0, 0.06, 0.05, 0.0], segments=3, closed=True)
+    prof = C.round_corners([(3.62, -0.70), (PF_LUG_R - 0.20, -0.70), (PF_LUG_R, -0.46), (PF_LUG_R, -0.12),
+                            (3.62, -0.12)], [0.0, 0.05, 0.05, 0.05, 0.0], segments=3, closed=True)
     lug = C.lathe(name, prof, 720, mat, mat, closed=True, angle=w, start_angle=center_deg - w / 2)
     # helical ramp on the top face: leading (CCW, +angle) end sits lower
     a0 = math.radians(center_deg - w / 2)
     for v in lug.data.vertices:
-        if v.co.z > -0.40:
+        if v.co.z > -0.30:
             a = (math.atan2(v.co.y, v.co.x) - a0) % (2 * math.pi)
             t = min(1.0, max(0.0, a / math.radians(w)))
             v.co.z -= 0.10 * t
@@ -519,8 +545,8 @@ def make_tamper(name='Tamper', loc=(0, 0, 0), rot=(0, 0, 0), text='58.35'):
         (0, gz0), (1.30, gz0), (1.34, gz0 + 0.04), (1.34, gz0 + 0.55), (1.64, gz0 + 0.86),
         (1.64, kb0 - 0.08), (1.60, kb0 - 0.04), (1.64, kb0),                         # groove: band start
         (1.86, kb1), (1.82, kb1 + 0.04), (1.86, kb1 + 0.08),                         # groove: band end
-        (1.88, 7.70), (1.52, zt), (1.37, zt), (1.37, zt - 0.10), (0, zt - 0.10)],
-        [0, 0.02, 0.03, 0.12, 0.10, 0, 0, 0, 0, 0, 0, 0.42, 0.10, 0.015, 0.01, 0], segments=6)
+        (1.88, 7.80), (1.80, zt), (1.37, zt), (1.37, zt - 0.10), (0, zt - 0.10)],
+        [0, 0.02, 0.03, 0.12, 0.10, 0, 0, 0, 0, 0, 0, 0.22, 0.07, 0.015, 0.01, 0], segments=6)
     grip = C.lathe(f'{name}_Grip', grip_p, 192, mat_anod_dark(), sharp_angle=50)
     C.assign(grip, mat_anod_dark(), mat_knurl_dark())
     for p in grip.data.polygons:
@@ -823,16 +849,23 @@ def _make_revolve_obj(name, profile, mat):
     return obj
 
 
-def make_cup_liquid(cup, level, crema=0.4, name=None):
+def mat_espresso_bulk():
+    """Opaque stand-in for C.mat_espresso() in bulk (>1 cm deep the real one is black anyway):
+    ~7 % cheaper per frame, loses only the faint amber glow just under the crema."""
+    return C.mat_paint('A_EspressoBulk', (0.010, 0.0045, 0.002), rough=0.04, coat=0.0)
+
+
+def make_cup_liquid(cup, level, crema=0.4, name=None, bulk_opaque=False):
     """Espresso body + crema filling the cup's inner wall to `level` (0 = empty, 1 = brim, i.e.
     z = fill_top_z).  crema = crema layer thickness in cm (clamped to 60 % of the liquid height, so
     early in a pour the cup holds mostly foam).  Objects are parented to the cup root.
+    Body uses C.mat_espresso() (transmissive + absorption), or mat_espresso_bulk() if bulk_opaque.
     Returns dict(body, crema, cup, level, crema_thickness, surface_z).  Update in place with
     set_cup_liquid(liq, level, crema) or animate with animate_cup_fill()."""
     name = name or f"{cup['name']}_Espresso"
     inner = cup['inner_profile']
     bp, cp = _liquid_profiles(inner, level, crema)
-    body = _make_revolve_obj(name, bp, C.mat_espresso())
+    body = _make_revolve_obj(name, bp, mat_espresso_bulk() if bulk_opaque else C.mat_espresso())
     cr = _make_revolve_obj(name + '_Crema', cp, C.mat_crema())
     _adopt(cup['root'], [body, cr])
     liq = dict(body=body, crema=cr, cup=cup, level=level, crema_thickness=crema)

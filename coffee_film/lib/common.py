@@ -614,10 +614,11 @@ def mat_concrete(name='Concrete', color=(0.10, 0.10, 0.105)):
 
 # ---- coffee materials -------------------------------------------------------
 BEAN_RAMP = [  # roast level -> colour (linear albedo)
-    (0.00, (0.22, 0.26, 0.14)),    # green (pale jade)
-    (0.18, (0.40, 0.35, 0.17)),    # drying / yellow
-    (0.38, (0.28, 0.15, 0.055)),   # cinnamon
-    (0.62, (0.11, 0.048, 0.019)),  # medium (city+)
+    (0.00, (0.105, 0.160, 0.082)),  # green: jade / sage (dried, washed arabica)
+    (0.09, (0.20, 0.21, 0.105)),    # first drying, yellow-green
+    (0.18, (0.40, 0.35, 0.17)),     # drying / yellow
+    (0.38, (0.28, 0.15, 0.055)),    # cinnamon
+    (0.62, (0.11, 0.048, 0.019)),   # medium (city+)
     (0.85, (0.055, 0.025, 0.011)),  # full city / vienna
     (1.00, (0.028, 0.014, 0.008)),  # dark
 ]
@@ -626,46 +627,114 @@ BEAN_RAMP = [  # roast level -> colour (linear albedo)
 def mat_bean(name='Bean'):
     """Coffee bean. Reads object custom property 'roast' (0 = green, ~0.75 = medium-dark,
     1 = very dark) and the mesh point attribute 'crease' written by make_bean().
-    Animate roast with C.bake_prop(obj, 'roast', fn)."""
+    Animate roast with C.bake_prop(obj, 'roast', fn).
+    Green beans get jade/olive hue drift, cloudy patches, a waxy coat, fine longitudinal
+    wrinkles + cell dimples and fibrous silverskin in (and flaking beside) the crease; the
+    silverskin turns tan and thins out as the bean roasts.  All noise is offset per object
+    (Object Info > Random) so linked crowd beans differ."""
     m, new = _new_material(name)
     if not new:
         return m
     nb = NB(m.node_tree)
     tc = nb.n('ShaderNodeTexCoord')
+    obj = nb.out(tc, 'Object')
     roast = nb.out(nb.n('ShaderNodeAttribute', attribute_type='OBJECT', attribute_name='roast'), 'Factor')
     crease = nb.out(nb.n('ShaderNodeAttribute', attribute_type='GEOMETRY', attribute_name='crease'), 'Factor')
     oinfo = nb.n('ShaderNodeObjectInfo')
-    # per-bean variation in roast (+-0.05)
     rnd = nb.math('MULTIPLY', nb.math('SUBTRACT', nb.out(oinfo, 'Random'), 0.5), 0.1)
-    # mottling across the surface
-    mot = nb.n('ShaderNodeTexNoise', Scale=2.2, Detail=5.0, Roughness=0.6)
-    nb.link(tc, 'Object', mot, 'Vector')
-    motv = nb.math('MULTIPLY', nb.math('SUBTRACT', nb.out(mot, 'Factor'), 0.5), 0.12)
+    # per-object offset of all noise so linked crowd beans differ
+    ofs = nb.n('ShaderNodeVectorMath', operation='SCALE')
+    nb.link(oinfo, 'Random', ofs, 'Scale')
+    sock(ofs, 'Vector').default_value = (37.0, 11.0, 23.0)
+    co = nb.n('ShaderNodeVectorMath', operation='ADD')
+    nb.t.links.new(obj, co.inputs[0])
+    nb.link(ofs, 'Vector', co, 1)
+    co = nb.out(co, 'Vector')
+    green = nb.maprange(roast, 0.02, 0.2, 1.0, 0.0)          # 1 = green bean features
+
+    def noise(scale, detail=4.0, rough=0.55, distortion=0.0, stretch=None, vec=None):
+        v = vec if vec is not None else co
+        if stretch is not None:
+            mp = nb.n('ShaderNodeMapping', Scale=stretch)
+            nb.t.links.new(v, mp.inputs['Vector'])
+            v = nb.out(mp, 'Vector')
+        nz = nb.n('ShaderNodeTexNoise', Scale=scale, Detail=detail, Roughness=rough, Distortion=distortion)
+        nb.t.links.new(v, nz.inputs['Vector'])
+        return nb.out(nz, 'Factor')
+
+    # ---------- colour ----------
+    mot = noise(2.2, 5.0, 0.6)
+    motv = nb.math('MULTIPLY', nb.math('SUBTRACT', mot, 0.5), 0.12)
     r_eff = nb.math('ADD', nb.math('ADD', roast, rnd), motv, clamp=True)
     base = nb.ramp(r_eff, BEAN_RAMP)
-    # crease: pale silverskin / chaff, more visible on roasted beans
-    chaff = nb.mix_rgb(roast, (0.62, 0.62, 0.48), (0.58, 0.44, 0.26))
-    cf = nb.maprange(crease, 0.2, 0.9, 0.0, 0.6)
-    base = nb.mix_rgb(cf, base, chaff)
-    # skin: soft undulation + fine pores (no cell pattern)
-    soft = nb.n('ShaderNodeTexNoise', Scale=11.0, Detail=4.0, Roughness=0.55)
-    nb.link(tc, 'Object', soft, 'Vector')
-    fine = nb.n('ShaderNodeTexNoise', Scale=90.0, Detail=6.0, Roughness=0.7)
-    nb.link(tc, 'Object', fine, 'Vector')
-    h = nb.math('ADD', nb.math('MULTIPLY', nb.out(soft, 'Factor'), 0.6),
-                nb.math('MULTIPLY', nb.out(fine, 'Factor'), 0.4))
+    # green: jade <-> olive hue drift + lighter/darker cloudy patches
+    hue = nb.maprange(noise(3.2, 4.0, 0.6, 0.6), 0.32, 0.68, 0.0, 1.0)
+    gcol = nb.mix_rgb(hue, (0.070, 0.150, 0.098), (0.170, 0.185, 0.072))
+    base = nb.mix_rgb(nb.math('MULTIPLY', green, 0.75), base, gcol)
+    cloud = nb.maprange(noise(7.5, 3.0, 0.5), 0.3, 0.7, 0.82, 1.14, interp='LINEAR')
+    cloud_rgb = nb.n('ShaderNodeCombineXYZ')
+    for i in range(3):
+        nb.t.links.new(cloud, cloud_rgb.inputs[i])
+    vm = nb.n('ShaderNodeVectorMath', operation='MULTIPLY')
+    nb.t.links.new(base, vm.inputs[0])
+    nb.link(cloud_rgb, 'Vector', vm, 1)
+    base = nb.out(vm, 'Vector')
+    # ---------- silverskin (chaff) ----------
+    cm = nb.maprange(crease, 0.04, 0.30, 0.0, 1.0)
+    patch = nb.maprange(noise(9.0, 3.0, 0.6, 0.0, (0.5, 1.6, 1.6)), 0.34, 0.58, 0.35, 1.0)
+    flake = nb.math('MULTIPLY', nb.maprange(crease, 0.03, 0.22, 0.0, 1.0),
+                    nb.maprange(noise(5.0, 4.0, 0.6, 0.4), 0.64, 0.7, 0.0, 0.85))
+    ss = nb.math('MAXIMUM', nb.math('MULTIPLY', cm, patch), nb.math('MULTIPLY', flake, green))
+    ss = nb.math('MULTIPLY', ss, nb.maprange(roast, 0.0, 0.6, 1.0, 0.6, interp='LINEAR'))
+    fib = noise(14.0, 6.0, 0.7, 0.3, (0.25, 4.0, 4.0))
+    ss_col = nb.mix_rgb(fib, (0.52, 0.53, 0.45), (0.86, 0.86, 0.78))
+    ss_col = nb.mix_rgb(nb.maprange(roast, 0.05, 0.5, 0.0, 1.0), ss_col, (0.55, 0.42, 0.25))
+    base = nb.mix_rgb(ss, base, ss_col)
+    # ---------- micro relief ----------
+    soft = noise(6.0, 3.0, 0.5)                                   # lumpy organic undulation
+    wr = noise(7.0, 2.0, 0.5, 0.8, (0.35, 2.2, 2.2))               # longitudinal wrinkles
+    wr = nb.math('SUBTRACT', 1.0, nb.math('ABSOLUTE', nb.math('SUBTRACT', nb.math('MULTIPLY', wr, 2.0), 1.0)))
+    vo = nb.n('ShaderNodeTexVoronoi', Scale=110.0, Randomness=0.9)
+    nb.t.links.new(co, vo.inputs['Vector'])
+    dimple = nb.math('POWER', nb.math('MINIMUM', nb.out(vo, 'Distance'), 1.0), 0.6)
+    pores = noise(170.0, 2.0, 0.5)
+    wr_w = nb.maprange(green, 0.0, 1.0, 0.08, 0.16, interp='LINEAR')
+    h = nb.math('MULTIPLY', soft, 0.45)
+    h = nb.math('ADD', h, nb.math('MULTIPLY', wr, wr_w))
+    h = nb.math('ADD', h, nb.math('MULTIPLY', dimple, 0.07))
+    h = nb.math('ADD', h, nb.math('MULTIPLY', pores, 0.07))
+    h = nb.math('ADD', h, nb.math('MULTIPLY', nb.math('MULTIPLY', fib, ss), 0.18))
+    # ---------- BSDF ----------
     bsdf = nb.n('ShaderNodeBsdfPrincipled')
     nb.t.links.new(base, sock(bsdf, 'Base Color'))
-    rough = nb.maprange(r_eff, 0.0, 1.0, 0.55, 0.30, interp='LINEAR')
+    rough_r = nb.maprange(r_eff, 0.0, 1.0, 0.50, 0.30, interp='LINEAR')
+    rough_g = nb.maprange(noise(4.0, 2.0, 0.5), 0.3, 0.7, 0.38, 0.52, interp='LINEAR')
+    rm1 = nb.n('ShaderNodeMix', data_type='FLOAT')
+    nb.t.links.new(green, sock(rm1, 'Factor'))
+    nb.t.links.new(rough_r, sock(rm1, 'A'))
+    nb.t.links.new(rough_g, sock(rm1, 'B'))
+    rm2 = nb.n('ShaderNodeMix', data_type='FLOAT', B=0.30)
+    nb.t.links.new(ss, sock(rm2, 'Factor'))
+    nb.t.links.new(sock(rm1, 'Result', output=True), sock(rm2, 'A'))
+    rough = sock(rm2, 'Result', output=True)
     nb.t.links.new(rough, sock(bsdf, 'Roughness'))
-    coat = nb.maprange(r_eff, 0.7, 1.0, 0.0, 0.15)
+    coat_r = nb.maprange(r_eff, 0.7, 1.0, 0.0, 0.15)
+    coat = nb.math('MAXIMUM', coat_r, nb.math('MULTIPLY', green, 0.32))
     nb.t.links.new(coat, sock(bsdf, 'Coat Weight'))
-    sock(bsdf, 'Coat Roughness').default_value = 0.1
-    sock(bsdf, 'Specular IOR Level').default_value = 0.4
-    sock(bsdf, 'Subsurface Weight').default_value = 0.06
-    sock(bsdf, 'Subsurface Radius').default_value = (1.0, 0.45, 0.2)
-    sock(bsdf, 'Subsurface Scale').default_value = 0.04
-    nb.t.links.new(_bump(nb, h, 0.3, 0.02), sock(bsdf, 'Normal'))
+    nb.t.links.new(nb.maprange(green, 0.0, 1.0, 0.1, 0.15, interp='LINEAR'), sock(bsdf, 'Coat Roughness'))
+    sock(bsdf, 'Specular IOR Level').default_value = 0.45
+    nb.t.links.new(nb.maprange(green, 0.0, 1.0, 0.06, 0.14, interp='LINEAR'), sock(bsdf, 'Subsurface Weight'))
+    srad = nb.n('ShaderNodeMix', data_type='VECTOR')
+    nb.t.links.new(green, sock(srad, 'Factor'))
+    sock(srad, 'A').default_value = (1.0, 0.45, 0.2)
+    sock(srad, 'B').default_value = (0.6, 1.0, 0.45)
+    nb.t.links.new(sock(srad, 'Result', output=True), sock(bsdf, 'Subsurface Radius'))
+    sock(bsdf, 'Subsurface Scale').default_value = 0.035
+    nb.t.links.new(nb.math('MULTIPLY', ss, 0.7), sock(bsdf, 'Sheen Weight'))
+    sock(bsdf, 'Sheen Roughness').default_value = 0.35
+    nrm = _bump(nb, h, 0.32, 0.02)
+    nb.t.links.new(nrm, sock(bsdf, 'Normal'))
+    nb.t.links.new(nrm, sock(bsdf, 'Coat Normal'))
     _finish(nb, bsdf)
     return m
 
@@ -1117,7 +1186,7 @@ def backdrop(name='Backdrop', width=400.0, depth=300.0, height=200.0, curve_r=60
 # =============================================================================
 # COFFEE BEAN GENERATOR
 # =============================================================================
-_BEAN_GREEN = dict(a=0.50, b=0.35, c=0.29, flat=0.34, w=0.011, depth=0.13, sh_w=0.06, sh_d=0.022)
+_BEAN_GREEN = dict(a=0.50, b=0.35, c=0.29, flat=0.34, w=0.016, depth=0.05, sh_w=0.045, sh_d=0.011)
 _BEAN_ROAST = dict(a=0.565, b=0.405, c=0.335, flat=0.38, w=0.017, depth=0.12, sh_w=0.08, sh_d=0.03)
 
 
