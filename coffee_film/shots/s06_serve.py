@@ -43,9 +43,9 @@ if args.quality == 'final' and args.samples is None:
     # render budget: the frame is dominated by the double-wall glass + crema; OIDN at 1080p is
     # clean at 10 spp here (checked against 32 and 14)
     scene.cycles.samples = SPP_FINAL
-scene.cycles.max_bounces = 7
+scene.cycles.max_bounces = 12
 scene.cycles.glossy_bounces = 3
-scene.cycles.transmission_bounces = 6
+scene.cycles.transmission_bounces = 12   # back light through 2 glass walls x 2 sides + the liquid
 scene.cycles.transparent_max_bounces = 4
 WORLD_STRENGTH = 0.35
 C.setup_world(strength=WORLD_STRENGTH, rotation_deg=0.0)
@@ -154,7 +154,7 @@ def mat_slate(name='S06Slate'):
     return m
 
 
-def mat_crema_s06(name='S06Crema'):
+def mat_crema_s06(z_top, thick, name='S06Crema'):
     """Hero crema seen from above: fine hazelnut micro-foam with a lighter golden heart,
     darker 'tiger' mottling (irregular specks drawn out slightly along the slow circular
     flow), a red-brown ring where the crema thins against the glass, micro-bubble bump and a
@@ -188,7 +188,7 @@ def mat_crema_s06(name='S06Crema'):
     nb.t.links.new(nb.math('MULTIPLY', nb.out(n1, 'Factor'), 0.6), wv.inputs[0])
     nb.t.links.new(nb.math('MULTIPLY', nb.out(n3, 'Factor'), 0.25), wv.inputs[1])
     nb.t.links.new(wv.outputs[0], warp.inputs[1])
-    n2 = nb.n('ShaderNodeTexNoise', Scale=4.2, Detail=2.5, Roughness=0.55, Distortion=0.3)
+    n2 = nb.n('ShaderNodeTexNoise', Scale=7.5, Detail=2.5, Roughness=0.55, Distortion=0.3)
     nb.t.links.new(warp.outputs[0], n2.inputs['Vector'])
     clus = nb.n('ShaderNodeTexNoise', Scale=1.1, Detail=2.0, Roughness=0.5)
     nb.t.links.new(sw, clus.inputs['Vector'])
@@ -201,12 +201,21 @@ def mat_crema_s06(name='S06Crema'):
     hx = nb.math('SUBTRACT', x, 0.30)
     hy = nb.math('SUBTRACT', y, -0.20)
     hr = nb.math('SQRT', nb.math('ADD', nb.math('MULTIPLY', hx, hx), nb.math('MULTIPLY', hy, hy)))
-    heart = nb.maprange(hr, 1.7, 0.1, 0.0, 0.20)
+    heart = nb.maprange(hr, 1.8, 0.1, 0.0, 0.30)
     col = nb.mix_rgb(heart, col, (0.70, 0.46, 0.21))
     # red-brown ring where the crema thins at the glass
     rim = nb.maprange(r, 1.85, 2.56, 0.0, 0.85)
     col = nb.mix_rgb(rim, col, (0.20, 0.080, 0.025))
-    col = nb.mix_rgb(nb.math('MULTIPLY', fleck, 0.85), col, (0.20, 0.078, 0.020))
+    col = nb.mix_rgb(nb.math('MULTIPLY', fleck, 0.75), col, (0.20, 0.078, 0.020))
+    # side wall seen through the glass: fresh crema grades from pale hazelnut at the top to a
+    # dark red-brown that melts into the body (no hard line at the bottom)
+    depth = nb.math('SUBTRACT', z_top, nb.out(sep, 'Z'))
+    dz = nb.maprange(depth, 0.0, thick, 0.0, 1.0, interp='LINEAR')
+    side = nb.maprange(depth, 0.005, 0.03, 0.0, 1.0)            # 0 on the top surface
+    grad = nb.ramp(dz, [(0.0, (0.70, 0.47, 0.23)), (0.40, (0.54, 0.30, 0.115)), (0.75, (0.22, 0.085, 0.025)),
+                        (1.0, (0.035, 0.012, 0.004))])
+    grad = nb.mix_rgb(nb.maprange(nb.out(n3, 'Factor'), 0.3, 0.7, 0.0, 0.25), grad, (0.17, 0.065, 0.02))
+    col = nb.mix_rgb(side, col, grad)
     bsdf = nb.n('ShaderNodeBsdfPrincipled', Roughness=0.42)
     nb.t.links.new(col, C.sock(bsdf, 'Base Color'))
     C.sock(bsdf, 'Coat Weight').default_value = 0.35
@@ -220,6 +229,10 @@ def mat_crema_s06(name='S06Crema'):
     big = nb.math('MULTIPLY', nb.maprange(nb.out(vb2, 'Distance'), 0.0, 0.10, -1.0, 0.0), near_wall)
     hgt = nb.math('ADD', nb.math('MULTIPLY', nb.out(vb, 'Distance'), 0.5), nb.math('MULTIPLY', big, 0.6))
     hgt = nb.math('ADD', hgt, nb.math('MULTIPLY', nb.out(n3, 'Factor'), 0.3))
+    # very fine micro-bubbles on the top and against the glass
+    vb3 = nb.n('ShaderNodeTexVoronoi', Scale=220.0)
+    nb.t.links.new(obj, vb3.inputs['Vector'])
+    hgt = nb.math('ADD', hgt, nb.math('MULTIPLY', nb.out(vb3, 'Distance'), 0.35))
     nb.t.links.new(C._bump(nb, hgt, 0.25, 0.012), C.sock(bsdf, 'Normal'))
     C._finish(nb, bsdf)
     return m
@@ -245,6 +258,26 @@ def mat_espresso_body(z_top, name='S06EspressoBody'):
     return m
 
 
+def mat_espresso_liquid(z_top, name='S06EspressoLiquid'):
+    """Real liquid: clear glossy surface + Beer-Lambert absorption tuned deep ruby-brown.
+    Bulk (5 cm) is near-black; thin paths at the edges of the bowl and just under the crema
+    let the back light through as a warm ruby / amber glow.  Absorption per cm (R, G, B) =
+    DENS * (1 - colour): ~1.3 / 2.8 / 3.2 -> 1 cm transmits 27 % red, 6 % green."""
+    m, new = C._new_material(name)
+    if not new:
+        return m
+    nb = C.NB(m.node_tree)
+    bsdf = nb.n('ShaderNodeBsdfPrincipled', Roughness=0.02, IOR=1.34)
+    C.sock(bsdf, 'Base Color').default_value = (1.0, 0.92, 0.85, 1.0)
+    C.sock(bsdf, 'Transmission Weight').default_value = 1.0
+    vol = nb.n('ShaderNodeVolumeAbsorption', Density=1.8)
+    C.sock(vol, 'Color').default_value = (0.60, 0.16, 0.035, 1.0)
+    out = nb.n('ShaderNodeOutputMaterial', target='ALL')
+    nb.link(bsdf, 0, out, 'Surface')
+    nb.link(vol, 0, out, 'Volume')
+    return m
+
+
 M_SLATE = mat_slate()
 M_COUNTER = C.mat_powdercoat('S06Counter', color=(0.010, 0.010, 0.011), rough=0.55)
 M_CHROME = C.mat_metal('S06Chrome', (0.90, 0.90, 0.91), 0.06, 'plain')
@@ -264,12 +297,14 @@ SLAB_T = 3.0     # slate counter top at z = 0 (built after the background is pla
 # =============================================================================
 CUP_MARK_ANGLE = -62.0
 cup = A.make_glass_cup('GlassCup', loc=(0, 0, 0), rot=(0, 0, 0), scale_marks=True, mark_angle=CUP_MARK_ANGLE)
-LEVEL, CREMA = 0.80, 0.55
+LEVEL, CREMA = 0.80, 0.80
+ESPRESSO_VOLUME = True     # transmissive + absorbing body (False: opaque stand-in, cheaper)
 liq = A.make_cup_liquid(cup, LEVEL, crema=CREMA, bulk_opaque=True)
 liq['body'].data.materials.clear()
-liq['body'].data.materials.append(mat_espresso_body(SURF_Z_BODY := A.CUP_INNER_FLOOR + LEVEL * (A.CUP_FILL_TOP - A.CUP_INNER_FLOOR) - CREMA))
+SURF_Z_BODY = A.CUP_INNER_FLOOR + LEVEL * (A.CUP_FILL_TOP - A.CUP_INNER_FLOOR) - CREMA
+liq['body'].data.materials.append(mat_espresso_liquid(SURF_Z_BODY) if ESPRESSO_VOLUME else mat_espresso_body(SURF_Z_BODY))
 liq['crema'].data.materials.clear()
-liq['crema'].data.materials.append(mat_crema_s06())
+liq['crema'].data.materials.append(mat_crema_s06(liq['surface_z'], CREMA))
 # Double-wall optics (assets note): seen from above the rim, total internal reflection across the
 # air gap shows a mirrored second crema band on the far wall / thick rim.  That copy is a
 # reflection; the real crema seen through the glass is transmission.  Hiding the crema from
@@ -509,18 +544,33 @@ key.light_linking.receiver_collection = NO_SLATE
 top = C.area_light('Top', CC + C.orbit((0, 0, 0), 50, -130, 70), CC, (26, 26), 0.22, 5600)
 top.light_linking.receiver_collection = NO_SLATE
 # glass strips: tall narrow soft boxes behind the cup -> vertical edge lines on the glass
-stripL = C.area_light('StripL', CC + C.orbit((0, 0, 0), 19, BEHIND + 50, 8), CC, (1.6, 18), 2.0, 7000, spread_deg=40)
-stripR = C.area_light('StripR', CC + C.orbit((0, 0, 0), 19, BEHIND - 48, 6), CC, (1.6, 18), 2.0, 7000, spread_deg=40)
+stripL = C.area_light('StripL', CC + C.orbit((0, 0, 0), 19, BEHIND + 50, 8), CC, (1.6, 18), 2.6, 7000, spread_deg=40)
+stripR = C.area_light('StripR', CC + C.orbit((0, 0, 0), 19, BEHIND - 48, 6), CC, (1.6, 18), 2.6, 7000, spread_deg=40)
 stripL.light_linking.receiver_collection = NO_SLATE
 stripR.light_linking.receiver_collection = NO_SLATE
 # one vertical soft strip front-left: its reflection runs down the near glass wall
 GLASS_ONLY = coll('S06GlassOnly', [cup['glass']])
 gspec = C.area_light('GlassSpec', CC + C.orbit((0, 0, 0), 26, -172, 8), CC, (1.2, 40), 0.35, 6500, spread_deg=50)
 gspec.light_linking.receiver_collection = GLASS_ONLY
+# warmth for the payoff: a warm (3200 K) rim/kicker from behind-right on the glass and the
+# liquid, and a small warm panel low behind the cup that the camera sees THROUGH the
+# espresso (transmission) -> the thin edges of the body glow ruby / amber against it
+CUP_COLL = coll('S06CupAndLiquid', [cup['glass'], liq['body']])
+wrim = C.area_light('WarmRim', CC + C.orbit((0, 0, 0), 22, BEHIND - 38, 10), CC, (2.5, 14), 2.2, 3200,
+                    spread_deg=45)
+wrim.light_linking.receiver_collection = CUP_COLL
+# rays through the liquid leave the back of the cup heading DOWN onto the slate a few cm
+# behind it, so the warm source the espresso glows against is a pool on the slate there
+wpool = C.area_light('WarmPool', CC + Vector((-3, 14, 22)), Vector((0.5, 9.0, 0.0)), (7, 7), 1.3, 3000)
+wpool.light_linking.receiver_collection = SLATE_ONLY
+# the warm pool belongs to the ending: it fades in during the descent (keyed per frame), so the
+# top-down opening keeps its blue-black slate
+_wp_e = wpool.data.energy
+C.bake(wpool.data, 'energy', lambda f: _wp_e * C.smoothstep(C.remap(f, 45, 92)))
 # the slate: a big soft source far behind and low -> one soft sheen band on the honed
 # surface right behind the cup (the glass and beans read against it); nothing else lit
 glow = C.area_light('SlateGlow', CC + C.orbit((0, 0, 0), 90, BEHIND + 2, 9), CC + Vector((0, 8, -3.3)), (40, 12),
-                    0.17, 6000)
+                    0.20, 4300)
 glow.light_linking.receiver_collection = SLATE_ONLY
 pool = C.area_light('SlatePool', CC + Vector((-6, -4, 60)), CC + Vector((0, 0, -3.3)), (70, 70), 0.85, 5600)
 pool.light_linking.receiver_collection = SLATE_ONLY
