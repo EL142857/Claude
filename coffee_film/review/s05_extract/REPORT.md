@@ -58,7 +58,7 @@ Measured at `--quality final` (1920×1080), 3 consecutive frames per setup, one 
 |---|---|---|
 | A | 12 | ≈ 24.7 |
 | B | 12 | ≈ 23.7 |
-| C | 13 | ≈ 23.0 |
+| C | 13 | ≈ 22–23 (re-measured after the director pass: f148–150 ≈ 21.7, f228–230 ≈ 22.7) |
 
 At 32 spp the cost was about 33 / 57 / 40 s; the 12–13 spp crops are clean. `transmission_bounces` is 6 and `max_bounces` is 8; this made no visible difference and saved almost nothing.
 
@@ -110,13 +110,36 @@ A fresh reviewer subagent rendered its own motion sheet, stills and crops and re
 - **Glass edge lines are dull.** Not done: the rim strips are kept glossy only, but no extra cup strip was added.
 - **The handler is lost with `--save-blend`.** Not fixed; see the known issues below.
 
+## Director pass (setup C only, frames 121–264)
+Frames 1–120 are unchanged:
+- f90 renders bit-identical to the approved version.
+- f58 differs only at sampling-noise level (mean 0.05/255). Hidden setup-C lights change the light tree, so a few noise samples move.
+
+### 1. Beading beat (f121–178)
+- **Basket underside:**
+  - Added `UnderMirrorC`, a cool 7200 K soft source placed on the underside's mirror direction (from the f150 camera).
+  - It is linked to the basket only, so the perforated steel and hex hole field read dark but legible.
+- **Beads:**
+  - Larger: `rmax` is now 0.06–0.11, and they swell from zero.
+  - `BeadBackC` is a warm backlight linked to the metaballs only. The beads glow amber and are the brightest thing in frame, and each keeps a crisp specular dot from `DropSpecC`.
+  - `BeadBackC` fades out as the stream forms (f172–190), so the stream stays amber.
+- **Pendant cone:** before each of the three first drops, the cone tip now visibly swells over 0.45 s and sags, then lets go.
+
+### 2. Cup visibility
+- **Edge strips:**
+  - Added tall glass-only edge strips `CupStripL`/`CupStripR` (reflection only, not visible in transmission), so the double-wall silhouette reads.
+  - The rear-right strip sits close (7 cm) because the machine panel blocks anything further behind.
+- **Liquid:** added `LiquidSideC`, linked to the espresso body and crema, so the rising fill and crema read through the glass.
+
+### 3. Ripple
+- A second frame-pure handler runs after `A.animate_cup_fill` has rebuilt the crema.
+- It adds a small dimple under the stream and travelling ripple rings on the crema top surface.
+- It is a pure function of the frame, because the fill handler resets every vertex first.
+
 ## Known issues left
 - **Handler and `.blend` files:** the metaball extraction and `A.animate_cup_fill` use frame-pure `frame_change_pre` handlers. Frames must be built and rendered in the same process, as the pipeline does. A saved `.blend` rendered elsewhere would freeze the droplets, stream and fill.
-- **Droplets at small sizes:** in the beading beat (f124–160) the droplets read as fine amber glints on the dark underside rather than large beads. At 1080p they are distinct, but subtle.
 - **Pendant cone:** the cone under the basket stays a small, dark bulb. There is no visible film flowing across the underside between holes; the droplets slide in instead.
-- **Liquid realism:**
-  - The stream enters the crema with no splash or ripple.
-  - The cup glass optics are clean but plain (no extra edge strips).
+- **Liquid realism:** the ripple at the stream entry is subtle, and there is no crown or splash. One small clipped glint sits on the rolled rim at the left edge strip.
 - **Bayonet visibility:** the lugs and ears are physically consistent (lug at insertion −54..−16°, ears −14..40°, stop at 19.5–25.5°, neck clears the ears by ≥4°). However, the camera never clearly shows a lug sliding over its ear; the lock mostly reads through the handle sweep.
 
 ## Monkeypatches of shared helpers
