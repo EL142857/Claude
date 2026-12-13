@@ -150,8 +150,10 @@ def aim_euler(src, dst):
 # =============================================================================
 # MATERIALS
 # =============================================================================
-M_SEC = C.mat_section()
-SEC_COL = (0.85, 0.32, 0.06)
+# same section orange as the rest of the film, a touch lower in albedo: the cut planes face the
+# key light square-on here and the stock value compresses to peach under AgX
+SEC_COL = (0.62, 0.205, 0.028)
+M_SEC = C.mat_section('SectionCutS02', color=SEC_COL)
 
 
 def cut_wrap(m, backface=True):
