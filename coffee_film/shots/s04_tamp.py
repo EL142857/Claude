@@ -52,7 +52,7 @@ F_LIFT1 = 152               # straight lift done (face ~ 7 cm above the rim)
 F_AWAY1 = 172               # press arm has swung the tamper out of the top-down view
 PUCK_Z = -0.70              # puck top (portafilter-local)
 
-SPP_FINAL = {1: 12, F_B: 12, F_C: 12}
+SPP_FINAL = {1: 11, F_B: 10, F_C: 10}
 if args.quality == 'final' and args.samples is None:
     for f, n in SPP_FINAL.items():
         scene.cycles.samples = n
