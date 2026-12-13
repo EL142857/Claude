@@ -41,7 +41,7 @@ scene = C.setup_scene(FRAMES, args.quality, args.samples, args.res)
 # TIMING
 # =============================================================================
 F_B = 58                    # cut A -> B
-F_C = 125                   # cut B -> C
+F_C = 131                   # cut B -> C (mid-lift, on motion)
 F_DESC0 = 60                # tamper starts descending
 F_TOUCH = 100               # face touches the mound peak
 F_PRESS1 = 116              # face reaches puck level (base stops)
@@ -210,15 +210,22 @@ def mat_mound():
     rr_w = nb.math('ADD', rr, nb.math('MULTIPLY', nb.out(wob, 'Factor'), 0.05))
     rings = nb.math('SINE', nb.math('MULTIPLY', rr_w, 2 * math.pi / 0.05))
     # the faint imprint fades in and out across the face (uneven contact), never a perfect record groove
-    vis = nb.maprange(nb.out(wob, 'Factor'), 0.35, 0.7, 0.15, 1.0)
+    vis = nb.maprange(nb.out(wob, 'Factor'), 0.5, 0.75, 0.0, 1.0)
     rings = nb.math('MULTIPLY', rings, vis)
     edge = nb.maprange(rr, 2.80, 2.90, 0.0, 1.0)           # chamfer lip of the tamper face at the wall
-    h_puck = nb.math('ADD', nb.math('MULTIPLY', rings, 0.45), nb.math('MULTIPLY', nb.out(fine, 'Factor'), 0.22))
+    grain = nb.n('ShaderNodeTexVoronoi', Scale=170.0, Randomness=1.0)
+    nb.link(tc, 'Object', grain, 'Vector')
+    h_puck = nb.math('ADD', nb.math('MULTIPLY', rings, 0.13), nb.math('MULTIPLY', nb.out(fine, 'Factor'), 0.22))
+    h_puck = nb.math('ADD', h_puck, nb.math('MULTIPLY', nb.out(grain, 'Distance'), 0.35))
     h_puck = nb.math('SUBTRACT', h_puck, nb.math('MULTIPLY', edge, 0.5))
-    col_p = nb.ramp(nb.out(nz, 'Factor'), [(0.3, (0.017, 0.0072, 0.0030)), (0.8, (0.032, 0.0145, 0.0062))])
+    spk = nb.n('ShaderNodeTexNoise', Scale=140.0, Detail=1.0)
+    nb.link(tc, 'Object', spk, 'Vector')
+    pf_ = nb.math('ADD', nb.math('MULTIPLY', nb.out(nz, 'Factor'), 0.5), nb.math('MULTIPLY', nb.out(spk, 'Factor'), 0.5))
+    col_p = nb.ramp(pf_, [(0.25, (0.009, 0.0040, 0.0017)), (0.5, (0.024, 0.0105, 0.0045)),
+                          (0.75, (0.045, 0.022, 0.010))])
     col_p = nb.mix_rgb(nb.math('MULTIPLY', edge, 0.6), col_p, (0.008, 0.0038, 0.0018))
     col = nb.mix_rgb(press, col_l, col_p)
-    rough = nb.math('ADD', 0.85, nb.math('MULTIPLY', press, -0.37))
+    rough = nb.math('ADD', 0.85, nb.math('MULTIPLY', press, -0.27))
     h = nb.math('ADD', nb.math('MULTIPLY', h_loose, nb.math('SUBTRACT', 1.0, press)),
                 nb.math('MULTIPLY', h_puck, press))
     strength = nb.math('ADD', 0.55, nb.math('MULTIPLY', press, -0.05))
@@ -335,6 +342,19 @@ def keyhole_outline(r_out_rect, r_pocket, slot_w, n_arc=96):
     return pts
 
 
+def mat_pad():
+    """Matte black nitrile pad (C.mat_rubber's sheen read as a pale grey ring under the key)."""
+    m, new = C._new_material('S04_PadRubber')
+    if not new:
+        return m
+    nb = C.NB(m.node_tree)
+    bs = nb.n('ShaderNodeBsdfPrincipled', Roughness=0.92)
+    C.sock(bs, 'Base Color').default_value = (0.004, 0.004, 0.0042, 1.0)
+    C.sock(bs, 'Specular IOR Level').default_value = 0.15
+    C._finish(nb, bs)
+    return m
+
+
 # block: two prisms (lower full block up to the slot floor, upper keyhole part)
 blk_lo = prism_mesh('StandBase', rrect(BX0, BY0, BX1, BY1, 1.2), ZC, SLOT_FLOOR, anod, 0.0)
 blk_hi = prism_mesh('StandTop', keyhole_outline((BX0, BY0, BX1, BY1, 1.2), POCKET_R, SLOT_W), SLOT_FLOOR - 0.01,
@@ -351,7 +371,7 @@ for o in (blk_lo, blk_hi):
 gap = math.degrees(math.asin((SLOT_W + 0.05) / 3.95)) + 2.0
 pad = C.lathe('StandPad', C.round_corners([(POCKET_R, BLOCK_TOP), (3.95, BLOCK_TOP), (3.95, PAD_TOP),
                                             (POCKET_R, PAD_TOP)], [0.0, 0.06, 0.06, 0.04], 3, closed=True),
-              192, C.mat_rubber('S04_Rubber', (0.006, 0.006, 0.006)), C.mat_rubber('S04_Rubber'), closed=True,
+              192, mat_pad(), mat_pad(), closed=True,
               angle=360 - 2 * gap, start_angle=-90 + gap)
 pad.parent = stand_root
 # fasteners: four socket-head screws on the top face
@@ -366,6 +386,7 @@ eng.parent = stand_root
 eng2 = C.text('StandEngrave2', 'TAMP STATION  ·  58 MM', 0.2, C.mat_engrave('S04_EngraveDark'),
               C.FONT_MONO, 0.0, 'CENTER', loc=(0.0, BY1 - 0.55, BLOCK_TOP + 0.002), rot=(0, 0, 0))
 eng2.parent = stand_root
+bpy.data.objects.remove(eng2)
 
 # =============================================================================
 # GROUNDS MOUND  (radial grid; granules on vertices)
@@ -516,9 +537,26 @@ def build_tamp_gn():
     pos = N.new('GeometryNodeInputPosition')
     sep = N.new('ShaderNodeSeparateXYZ')
     L.new(pos.outputs[0], sep.inputs[0])
+    # grounds just below the face yield upward into a soft shoulder before they flatten:
+    # z = min(z0 + 0.07 * clamp(1 - (level - z0) / 0.3), level)
+    dl = N.new('ShaderNodeMath')
+    dl.operation = 'SUBTRACT'
+    L.new(LVL, dl.inputs[0])
+    L.new(sep.outputs['Z'], dl.inputs[1])
+    sh = N.new('ShaderNodeMath')
+    sh.operation = 'MULTIPLY_ADD'
+    sh.use_clamp = True
+    L.new(dl.outputs[0], sh.inputs[0])
+    sh.inputs[1].default_value = -1.0 / 0.3
+    sh.inputs[2].default_value = 1.0
+    shz = N.new('ShaderNodeMath')
+    shz.operation = 'MULTIPLY_ADD'
+    L.new(sh.outputs[0], shz.inputs[0])
+    shz.inputs[1].default_value = 0.07
+    L.new(sep.outputs['Z'], shz.inputs[2])
     zmin = N.new('ShaderNodeMath')
     zmin.operation = 'MINIMUM'
-    L.new(sep.outputs['Z'], zmin.inputs[0])
+    L.new(shz.outputs[0], zmin.inputs[0])
     L.new(LVL, zmin.inputs[1])
     comb = N.new('ShaderNodeCombineXYZ')
     L.new(sep.outputs['X'], comb.inputs['X'])
@@ -658,8 +696,12 @@ def spring(f):
         u = C.remap(f, F_SPRING0, F_CLICK)
         return u ** 1.6
     if f <= F_LIFT0 - 1:
-        return 1.0
+        # hard stop: a tiny elastic settle after the click (C.damped_spring, ~0.15 mm)
+        return 1.0 + 0.06 * (1.0 - C.damped_spring((f - F_CLICK) / 24.0, freq=7.0, damping=9.0))
     return 1.0 - C.smoothstep(C.remap(f, F_LIFT0 - 1, F_LIFT0 + 5))
+
+
+TRAVEL = A.TAMPER_TRAVEL - 0.03     # collar stops 0.3 mm short of the base face (asset collar overlaps otherwise)
 
 
 def level(f):
@@ -667,7 +709,7 @@ def level(f):
     if f < F_TOUCH - 2:
         return 10.0
     if f <= F_PRESS1:
-        return min(10.0, face_z(f))
+        return max(PUCK_Z, min(10.0, face_z(f)))
     return PUCK_Z
 
 
@@ -724,7 +766,7 @@ eng3.parent = arm_root
 
 def arm_local(f):
     """press_root-local matrix of the moving arm (rotation about the column, height = grip height)."""
-    zz = face_z(f) - A.TAMPER_TRAVEL * spring(f)
+    zz = face_z(f) - TRAVEL * min(1.0, spring(f)) + 0.012 * (min(1.0, spring(f)) - spring(f)) / 0.06
     return Matrix.Translation((0, 0, zz)) @ Matrix.Rotation(math.radians(swing(f)), 4, 'Z')
 
 
@@ -740,7 +782,7 @@ def tamper_world(f):
 
 
 C.bake_matrix(tmp['root'], tamper_world)
-C.bake_loc(tmp['handle'], lambda f: (0.0, 0.0, -A.TAMPER_TRAVEL * spring(f)))
+C.bake_loc(tmp['handle'], lambda f: (0.0, 0.0, -TRAVEL * min(1.0, spring(f)) + 0.012 * (min(1.0, spring(f)) - spring(f)) / 0.06))
 
 C.bake_loc(LEVEL_EMPTY, lambda f: (0.0, 0.0, level(f)))
 
@@ -771,17 +813,17 @@ CA = pfw(0.2, 0.1, 0.35)
 
 def camA_loc(f):
     u = C.ease_in_out_sine(C.remap(f, 1, F_B + 4))
-    return pfo(C.lerp(-8.0, 12.0, u), C.lerp(5.5, 7.0, u), C.lerp(19.0, 17.0, u), CA)
+    return pfo(C.lerp(-22.0, 18.0, u), C.lerp(5.0, 8.0, u), C.lerp(21.0, 15.5, u), CA)
 
 
 C.bake_loc(camA, camA_loc, 1, F_B - 1)
-C.bake_loc(tgtA, lambda f: CA + Vector((0, 0, -0.15)), 1, F_B - 1)
+C.bake_loc(tgtA, lambda f: CA + Vector((0, 0, 0.05)), 1, F_B - 1)
 
 
 def focA_loc(f):
     """Rack focus: from the near basket lip to the mound's crest (f4 -> f30)."""
     u = C.smootherstep(C.remap(f, 4, 30))
-    az = math.radians(C.lerp(-8.0, 12.0, C.ease_in_out_sine(C.remap(f, 1, F_B + 4))))
+    az = math.radians(C.lerp(-22.0, 18.0, C.ease_in_out_sine(C.remap(f, 1, F_B + 4))))
     lip = Vector((2.98 * math.cos(az), 2.98 * math.sin(az), 0.0))
     crest = Vector((0.6, 0.3, 0.55))
     return pfw(*C.lerp(tuple(lip), tuple(crest), u))
@@ -803,12 +845,12 @@ for k in range(9):
     src = grain_srcs[k % len(grain_srcs)]
     ob = C.link(bpy.data.objects.new(f'SettleGrain{k}', src.data))
     ob.parent = pf['root']
-    rad = settle_rng.uniform(0.022, 0.032)
+    rad = settle_rng.uniform(0.055, 0.08)
     ob.scale = (rad, rad, rad)
     a0 = math.radians(settle_rng.uniform(-50, 55))
     r0 = settle_rng.uniform(0.25, 0.85)
     p0 = Vector((MOUND_C.x + r0 * math.cos(a0), MOUND_C.y + r0 * math.sin(a0)))
-    fs = settle_rng.uniform(3, 34)
+    fs = settle_rng.uniform(18, 38)
     dur = settle_rng.uniform(10, 18)
     dist = settle_rng.uniform(0.45, 1.1)
     # trace the downhill path once (steepest descent), then move along it with an ease-out roll
@@ -849,19 +891,26 @@ for spec in ROLLERS:
 camB, tgtB, focB = make_cam('B', 75, 16)
 
 
+def camB_u(f):
+    return C.ease_in_out_sine(C.remap(f, F_B, 98)), C.ease_in_out_sine(C.remap(f, 98, F_C))
+
+
 def camB_loc(f):
-    u = C.ease_in_out_sine(C.remap(f, F_B, F_C))
-    return pfo(C.lerp(-64.0, -54.0, u), C.lerp(9.0, 13.0, u), C.lerp(44.0, 28.0, u), RIM + Vector((0, 0, 2.0)))
+    u, v = camB_u(f)
+    az = C.lerp(C.lerp(-110.0, -122.0, u), -126.0, v)
+    el = C.lerp(C.lerp(9.0, 3.2, u), 4.5, v)
+    d = C.lerp(C.lerp(62.0, 27.0, u), 23.0, v)
+    return pfo(az, el, d, RIM + Vector((0, 0, C.lerp(6.5, 0.5, u))))
 
 
 def tgtB_loc(f):
-    u = C.ease_in_out_sine(C.remap(f, F_B, F_C))
-    return RIM + Vector((0, 0, C.lerp(3.4, 1.6, u)))
+    u, v = camB_u(f)
+    return RIM + Vector((0, 0, C.lerp(C.lerp(7.0, 0.9, u), 1.3, v)))
 
 
 C.bake_loc(camB, camB_loc, F_B, F_C)
 C.bake_loc(tgtB, tgtB_loc, F_B, F_C)
-C.bake_loc(focB, lambda f: pfw(0, -1.5, 0.8), F_B, F_C)
+C.bake_loc(focB, lambda f: pfw(0, -1.2, C.lerp(4.0, 0.4, camB_u(f)[0])), F_B, F_C)
 
 # --- C: tamper lifts away, camera cranes up to a near top-down view ---
 camC, tgtC, focC = make_cam('C', 65, 11)
@@ -869,7 +918,7 @@ camC, tgtC, focC = make_cam('C', 65, 11)
 
 def camC_loc(f):
     u = C.ease_in_out_sine(C.remap(f, F_C, FRAMES - 6))
-    return pfo(C.lerp(-148.0, -172.0, u), C.lerp(24.0, 78.0, u), C.lerp(27.0, 30.0, u), RIM)
+    return pfo(C.lerp(-62.0, -172.0, u), C.lerp(34.0, 78.0, u), C.lerp(36.0, 30.0, u), RIM)
 
 
 C.bake_loc(camC, camC_loc, F_C, FRAMES)
@@ -921,14 +970,22 @@ C.bake_loc(ag, agraze_loc, 1, F_B)
 C.bake(ag, 'rotation_euler', lambda f: (CA - agraze_loc(f)).to_track_quat('-Z', 'Y').to_euler(), 1, F_B)
 L('A_Soft', -100, 40, 25, CA, (12, 8), 0.3, 5600, 180, 'A')
 L('B_Soft', -130, 45, 30, RIM, (12, 8), 0.5, 5600, 180, 'B')
-L('B_Mound', -40, 16, 24, RIM + Vector((0, 0, 0.3)), (8, 4), 1.4, 5600, 90, 'B')
+glint = C.area_light('B_Glint', tuple(pfo(-160, 20, 14, RIM + Vector((0, 0, 1.7)))), tuple(RIM + Vector((0, 0, 1.7))),
+                     (0.6, 3.0), 6.0, 7000, spread_deg=40)
+_gE = glint.data.energy
+C.bake(glint.data, 'energy', lambda f: _gE * math.exp(-max(0.0, f - F_CLICK) / 2.5) if F_CLICK <= f < F_C else 0.0)
+C.bake(glint, 'hide_render', lambda f: not (F_CLICK <= f < F_C))
+gcol = bpy.data.collections.new('S04_OnlyCollar')
+gcol.objects.link(tmp['collar'])
+glint.light_linking.receiver_collection = gcol
+L('B_Mound', -150, 16, 24, RIM + Vector((0, 0, 0.3)), (8, 4), 1.4, 5600, 90, 'B')
 # C: raking light across the puck surface (reveals the imprint), mirror box for the rim flange
-L('C_Rake', 160, 30, 28, RIM, (14, 3), 0.9, 6000, 60, 'C')
+L('C_Rake', 160, 14, 28, RIM, (14, 3), 1.3, 6000, 60, 'C')
 # soft box on the mirror direction of the final top-down view: a satin sheen gradient across the puck
 L('C_Sheen', 8, 62, 30, RIM + Vector((0, 0, PUCK_Z)), (9, 14), 2.2, 6000, 180, 'C')
 # the stand only: a soft gradient on the slab top in C, a thin chamfer line in B
 L('C_Stand', 20, 58, 40, RIM + Vector((0, 0, BLOCK_TOP)), (22, 30), 0.8, 6000, 180, 'C')
-L('B_StandEdge', 120, 12, 40, RIM + Vector((0, 0, BLOCK_TOP)), (40, 1.5), 0.35, 7000, 60, 'B')
+L('B_StandEdge', 120, 12, 40, RIM + Vector((0, 0, BLOCK_TOP)), (40, 1.5), 0.15, 7000, 60, 'B')
 
 # the counter only takes the soft key / top: grazing rims would paint glossy pools on it
 no_counter = bpy.data.collections.new('S04_NoCounter')
@@ -971,14 +1028,16 @@ for ln in ('C_Stand', 'B_StandEdge'):
 # EVENTS
 # =============================================================================
 EVENTS = [
-    {"t": F_DESC0, "kind": "whoosh", "end": F_TOUCH - 4, "desc": "tamper descends on the motion-control axis",
-     "intensity": 0.2},
+    {"t": F_DESC0, "kind": "servo", "end": F_TOUCH, "desc": "press Z-axis lowers the tamper (slow motion-control move)",
+     "intensity": 0.25},
     {"t": F_TOUCH, "kind": "thud", "desc": "tamper face touches the mound: soft crunch of grounds",
      "intensity": 0.55},
-    {"t": F_TOUCH, "kind": "servo", "end": F_PRESS1, "desc": "compression: grounds crunch into a puck",
-     "intensity": 0.35},
+    {"t": F_TOUCH, "kind": "pour_dry", "end": F_PRESS1, "desc": "compression: grounds crunch and settle into a puck",
+     "intensity": 0.2},
     {"t": F_CLICK, "kind": "click", "desc": "calibrated spring collar reaches its stop", "intensity": 0.85},
-    {"t": F_LIFT0, "kind": "whoosh", "end": F_AWAY1, "desc": "tamper lifts away", "intensity": 0.45},
+    {"t": F_LIFT0, "kind": "tick", "desc": "spring collar releases as the load comes off", "intensity": 0.3},
+    {"t": F_LIFT0, "kind": "whoosh", "end": F_LIFT1, "desc": "tamper lifts away", "intensity": 0.45},
+    {"t": F_SW0, "kind": "servo", "end": F_AWAY1, "desc": "press arm swings the tamper aside", "intensity": 0.3},
 ]
 
 C.finalize(SHOT, args, events=EVENTS)
