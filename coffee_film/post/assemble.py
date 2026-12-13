@@ -100,25 +100,26 @@ def main():
     ap.add_argument('--source', default='final')
     ap.add_argument('--out', default=os.path.join(ROOT, 'output', 'from_bean_to_cup.mp4'))
     ap.add_argument('--audio', default=os.path.join(ROOT, 'audio', 'soundtrack.wav'))
-    ap.add_argument('--crf', type=int, default=16)
+    ap.add_argument('--crf', type=int, default=17)
     ap.add_argument('--preset', default='slow')
     ap.add_argument('--max-frames', type=int, default=0)
+    ap.add_argument('--grain', type=float, default=3, help='temporal luma grain strength (0 = none)')
     ap.add_argument('--no-grain', action='store_true')
+    ap.add_argument('--mezz', default=os.path.join(ROOT, 'output', 'mezzanine.mkv'),
+                    help='near-lossless grain-free intermediate written first; deliverables are encoded from it')
+    ap.add_argument('--email-out', default=os.path.join(ROOT, 'output', 'from_bean_to_cup_email.mp4'))
+    ap.add_argument('--email-mb', type=float, default=17.0, help='target size of the email version (0 = skip)')
     a = ap.parse_args()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
 
     fps = TL['fps']
-    vf = []
-    if not a.no_grain:
-        vf.append('noise=c0s=5:c0f=t+u')
-    vf.append("vignette=angle=0.32:mode=forward")
-    vf.append('format=yuv420p')
+    # 1) mezzanine: vignette only, no grain, very high quality, audio kept as FLAC
     cmd = ['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
            '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(fps), '-i', '-']
     if a.audio and os.path.exists(a.audio):
-        cmd += ['-i', a.audio, '-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '256k', '-shortest']
-    cmd += ['-vf', ','.join(vf), '-c:v', 'libx264', '-preset', a.preset, '-crf', str(a.crf), '-tune', 'film',
-            '-profile:v', 'high', '-r', str(fps), '-movflags', '+faststart', a.out]
+        cmd += ['-i', a.audio, '-map', '0:v', '-map', '1:a', '-c:a', 'flac', '-shortest']
+    cmd += ['-vf', 'vignette=angle=0.32:mode=forward,format=yuv420p', '-c:v', 'libx264', '-preset', 'medium',
+            '-crf', '8', '-r', str(fps), a.mezz]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
 
     end_pos = tuple(TL.get('end_title_pos', (W / 2, 200)))
@@ -158,7 +159,44 @@ def main():
     proc.stdin.close()
     proc.wait()
     print('\n'.join(report))
-    print(f'wrote {a.out}: {written} frames ({written / fps:.2f} s)')
+    print(f'wrote {a.mezz}: {written} frames ({written / fps:.2f} s)')
+    if proc.returncode:
+        raise SystemExit(f'mezzanine encode failed ({proc.returncode})')
+    encode_master(a, fps)
+    if a.email_mb > 0:
+        encode_email(a, fps, written / fps)
+
+
+def run(cmd):
+    print('+', ' '.join(cmd))
+    subprocess.run(cmd, check=True)
+
+
+def encode_master(a, fps):
+    vf = []
+    if a.grain > 0 and not a.no_grain:
+        vf.append(f'noise=c0s={a.grain:g}:c0f=t+u')
+    vf.append('format=yuv420p')
+    run(['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error', '-i', a.mezz,
+         '-vf', ','.join(vf), '-c:v', 'libx264', '-preset', a.preset, '-crf', str(a.crf), '-tune', 'film',
+         '-profile:v', 'high', '-r', str(fps), '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', a.out])
+    print(f'master: {a.out} ({os.path.getsize(a.out) / 1e6:.1f} MB)')
+
+
+def encode_email(a, fps, dur):
+    # two-pass to a hard size: video kbps = budget - audio - 3% container overhead
+    audio_k = 128
+    vk = int((a.email_mb * 8e3 / dur) * 0.97 - audio_k)
+    log = os.path.join(os.path.dirname(os.path.abspath(a.email_out)), 'email2pass')
+    base = ['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error', '-i', a.mezz, '-vf', 'format=yuv420p',
+            '-c:v', 'libx264', '-preset', 'slow', '-tune', 'film', '-profile:v', 'high', '-b:v', f'{vk}k',
+            '-maxrate', f'{int(vk * 2.2)}k', '-bufsize', f'{int(vk * 4)}k', '-r', str(fps), '-passlogfile', log]
+    run(base + ['-pass', '1', '-an', '-f', 'null', os.devnull])
+    run(base + ['-pass', '2', '-c:a', 'aac', '-b:a', f'{audio_k}k', '-movflags', '+faststart', a.email_out])
+    for ext in ('-0.log', '-0.log.mbtree'):
+        if os.path.exists(log + ext):
+            os.remove(log + ext)
+    print(f'email: {a.email_out} ({os.path.getsize(a.email_out) / 1e6:.1f} MB, video {vk} kbps)')
 
 
 if __name__ == '__main__':
