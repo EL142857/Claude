@@ -1,0 +1,18 @@
+{
+  "fps": 24,
+  "width": 1920,
+  "height": 1080,
+  "bpm": 120,
+  "intro_frames": 72,
+  "outro_frames": 72,
+  "title_en": "FROM BEAN TO CUP",
+  "title_zh": "从一粒豆，到一杯咖啡",
+  "shots": [
+    {"id": "s01_origin",  "frames": 144, "num": "01", "en": "ORIGIN",  "zh": "生豆", "spec": "ARABICA · GREEN · 0.16 g"},
+    {"id": "s02_roast",   "frames": 216, "num": "02", "en": "ROAST",   "zh": "烘焙", "spec": "DRUM · 205 °C · FIRST CRACK"},
+    {"id": "s03_grind",   "frames": 216, "num": "03", "en": "GRIND",   "zh": "研磨", "spec": "CONICAL BURR · 300 µm"},
+    {"id": "s04_tamp",    "frames": 192, "num": "04", "en": "TAMP",    "zh": "压粉", "spec": "Ø 58 mm · 18.0 g · 15 kgf"},
+    {"id": "s05_extract", "frames": 264, "num": "05", "en": "EXTRACT", "zh": "萃取", "spec": "9 BAR · 93 °C · 27 s"},
+    {"id": "s06_serve",   "frames": 192, "num": "06", "en": "SERVE",   "zh": "成杯", "spec": "36 g · RATIO 1 : 2"}
+  ]
+}

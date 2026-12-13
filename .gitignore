@@ -12,3 +12,10 @@ nvda_risk/paper/STOP
 nvda_risk/paper/logs/bot.out
 nvda_risk/paper/logs/heartbeat
 nvda_risk/paper/logs/multi.out
+coffee_film/renders/
+coffee_film/post/fonts/*.otf
+coffee_film/audio/*.wav
+coffee_film/output/*
+!coffee_film/output/.gitkeep
+!coffee_film/output/*_web.mp4
+!coffee_film/output/*.jpg
