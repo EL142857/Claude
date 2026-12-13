@@ -51,10 +51,20 @@ args = C.parse_args()
 C.reset_scene()
 scene = C.setup_scene(FRAMES, args.quality, args.samples, args.res)
 C.setup_world(strength=0.5)
-# render budget: metal-on-metal interior -> cap glossy depth; perforations need transparency
+# render budget (measured on the 4-core box, f200 1080p): metal-on-metal interior -> cap glossy
+# depth; perforations need transparency.  World importance sampling and the light tree cost
+# ~35% of the path time here for no visible gain (the world is a dim reflection source and the
+# light rig is a handful of area lights), and 12 spp + OIDN (albedo/normal) is indistinguishable
+# from 32 spp on these low-key frames (A/B checked at f36 / f200), so 'final' is trimmed for this
+# shot (32 spp would be ~95 s/frame on the 4-core box).
 scene.cycles.max_bounces = 8
 scene.cycles.glossy_bounces = 3
 scene.cycles.transparent_max_bounces = 8
+scene.cycles.use_light_tree = False
+scene.world.cycles.sampling_method = 'NONE'
+if args.quality == 'final' and args.samples is None:
+    scene.cycles.samples = 12
+    scene.cycles.adaptive_threshold = 0.05
 
 # =============================================================================
 # TIMING
