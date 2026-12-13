@@ -435,7 +435,7 @@ scene.camera = cam
 # Placed by projection so that in the hero frame it sits in the upper-left corner,
 # outside the centred end-title block.
 # =============================================================================
-_c, _d = view_ray(FRAMES, 0.19, 0.19)
+_c, _d = view_ray(FRAMES, 0.19, 0.24)
 _t = 175.0
 GH = _c + _d * _t - Vector((0, 0, 6.0))      # group head axis point (bottom of the bayonet ring)
 print(f'[s06] group head at {tuple(round(v, 1) for v in GH)}  ({_t:.0f} cm from the camera)')
