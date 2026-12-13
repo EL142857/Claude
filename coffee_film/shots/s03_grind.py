@@ -66,7 +66,7 @@ if args.quality == 'final' and args.samples is None:
     # keyed per setup (constant) so any frame rendered alone gets its own count; the cut-away
     # close-up (all metal, 8 lights) is the expensive one and denoises cleanly at 8
     scene.cycles.adaptive_threshold = 0.06
-    for f_, n_ in ((1, SPP_FINAL), (61, 8), (141, SPP_FINAL)):
+    for f_, n_ in ((1, 9), (61, 8), (141, SPP_FINAL)):
         scene.cycles.samples = n_
         scene.keyframe_insert('cycles.samples', frame=f_)
     for fc in C.fcurves_of(scene):
