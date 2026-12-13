@@ -650,8 +650,8 @@ def sfx_chime(intensity=1.0):
 
 def build_sfx(events):
     fx = Bus()
-    gains = dict(click=0.55, clack=0.9, thud=0.8, tick=0.45, whoosh=0.35, servo=0.4, motor=0.28, rumble=0.42,
-                 crackle=0.45, grind=0.38, pour_dry=0.25, pour_liquid=0.35, drip=0.35, pump=0.30, hiss=0.12,
+    gains = dict(click=0.55, clack=0.9, thud=0.8, tick=0.45, whoosh=0.35, servo=0.4, motor=0.17, rumble=0.42,
+                 crackle=0.45, grind=0.30, pour_dry=0.25, pour_liquid=0.35, drip=0.35, pump=0.30, hiss=0.12,
                  impact=0.55, chime=0.16, slide=0.2)
     for e in events:
         k = e['kind']
