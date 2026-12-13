@@ -249,8 +249,8 @@ def mat_stream(name='S05Espresso'):
     bsdf = nb.n('ShaderNodeBsdfPrincipled', Roughness=0.02, IOR=1.34)
     nb.t.links.new(col, C.sock(bsdf, 'Base Color'))
     C.sock(bsdf, 'Transmission Weight').default_value = 1.0
-    vol = nb.n('ShaderNodeVolumeAbsorption', Density=8.0)
-    C.sock(vol, 'Color').default_value = (0.70, 0.25, 0.02, 1.0)
+    vol = nb.n('ShaderNodeVolumeAbsorption', Density=4.5)
+    C.sock(vol, 'Color').default_value = (0.85, 0.45, 0.10, 1.0)
     out = nb.n('ShaderNodeOutputMaterial', target='ALL')
     nb.link(bsdf, 0, out, 'Surface')
     nb.link(vol, 0, out, 'Volume')
@@ -414,6 +414,11 @@ for k, (a0, a1) in enumerate(EAR_SPANS):
             v.co.z -= RAMP * (1.0 - C.smoothstep(t))
     ear.data.update()
     ears.append(ear)
+    # stop block at the end of the lug pocket: the lug's leading edge (+19 deg) lands on it at yaw 0
+    stop = C.lathe(f'EarStop{k}', C.round_corners([(3.84, -0.98), (4.43, -0.98), (4.43, -0.40), (3.84, -0.40)],
+                                                   [0.02, 0.02, 0.0, 0.0], segments=2),
+                   48, M_COLLAR, M_COLLAR, closed=True, angle=6.0, start_angle=a0 + 33.5, sharp_angle=40)
+    ears.append(stop)
 # black gasket and perforated shower screen recessed above it
 gasket = C.lathe('Gasket', C.round_corners([(2.99, 0.0), (3.62, 0.0), (3.62, 0.62), (2.99, 0.62)],
                                            [0.06, 0.03, 0.03, 0.06], segments=3), 128, M_RUBBER, closed=True)
@@ -539,7 +544,7 @@ nv = [(-0.035, -0.75), (0.035, -0.75), (0.07, -0.25), (0.035, 0.0), (0.012, 2.78
 # polygon is not convex at the hub, split into two prisms (tail + blade)
 ndl_blade = prism('NeedleBlade', [(0.035, 0.0), (0.011, 2.80), (-0.011, 2.80), (-0.035, 0.0)], 0.0, 0.02, M_NEEDLE,
                   bevel=0.0)
-ndl_tail = prism('NeedleTail', [(-0.10, -0.80), (0.10, -0.80), (0.05, 0.0), (-0.05, 0.0)], 0.0, 0.02, M_NEEDLE,
+ndl_tail = prism('NeedleTail', [(-0.06, -0.70), (0.06, -0.70), (0.035, 0.0), (-0.035, 0.0)], 0.0, 0.02, M_SCREW,
                  bevel=0.0)
 hub = C.lathe('NeedleHub', C.round_corners([(0, 0.0), (0.22, 0.0), (0.22, 0.06), (0.12, 0.12), (0, 0.13)],
                                            [0, 0.02, 0.03, 0.03, 0], 3), 48, M_CHROME)
@@ -560,10 +565,10 @@ def gauge_bar(f):
     soft = C.smoothstep(min(1.0, t / 0.35))
     v = 9.0 * C.damped_spring(t, freq=0.85, damping=4.2) * soft
     v = -0.45 + (v + 0.45) * C.smoothstep(min(1.0, t / 0.15)) if t < 0.15 else v
-    # pump tremble: 7.2 Hz main + 11.3 Hz partial, amplitude ~0.7 deg -> ~0.04 bar
+    # pump tremble: 6 Hz main (4 frames / cycle) + 12 Hz partial, amplitude ~0.7 deg -> ~0.04 bar
     trem = C.smoothstep(min(1.0, max(0.0, (t - 0.35) / 0.6)))
     k = BAR_MAX / SWEEP
-    v += trem * k * (0.65 * math.sin(2 * math.pi * 7.2 * t) + 0.28 * math.sin(2 * math.pi * 11.3 * t + 1.3))
+    v += trem * k * (0.65 * math.sin(2 * math.pi * 6.0 * t) + 0.25 * math.sin(2 * math.pi * 12.0 * t + 1.3))
     return v
 
 
@@ -602,7 +607,7 @@ def pf_state(f):
         return Z_G - RAMP - 0.004 + RAMP * ramp, yaw
     tau = (f - F_LOCK) / C.FPS
     bounce = math.exp(-16.0 * tau) * math.sin(2 * math.pi * 9.0 * tau)
-    return Z_LOCK - 0.012 * abs(bounce), -0.9 * bounce
+    return Z_LOCK - 0.04 * abs(bounce), -1.8 * bounce
 
 
 C.bake_loc(pf_root, lambda f: (0.0, 0.0, pf_state(f)[0]))
@@ -613,7 +618,7 @@ C.bake_rot(pf_root, lambda f: (0.0, 0.0, pf_state(f)[1]))
 # =============================================================================
 cup = A.make_glass_cup('Cup', loc=(0, 0, 0), mark_angle=-140)
 BASKET_BOTTOM = Z_LOCK + A.BASKET_FLOOR_BOTTOM_Z       # world z of the basket underside (locked)
-ML_END = 42.0
+ML_END = 52.0
 FLOW_ML_PER_F = ML_END / (FRAMES - F_STREAM + 4)
 DROP_ML = 0.35
 
@@ -636,7 +641,7 @@ def cup_level(f):
 
 def cup_crema(f):
     ml = cup_ml(f)
-    return 0.06 + 0.30 * C.smoothstep(min(1.0, ml / 20.0))
+    return 0.06 + 0.42 * C.smoothstep(min(1.0, ml / 22.0))
 
 
 liq = A.make_cup_liquid(cup, 0.2, crema=0.3)
@@ -657,13 +662,13 @@ mb.materials.append(M_STREAM)
 rng = random.Random(505)
 holes = [(x, y) for (x, y) in A.basket_hole_centers() if math.hypot(x, y) < 2.15]
 rng.shuffle(holes)
-N_DROP = 48
+N_DROP = 34
 DROPS = []
 for i in range(N_DROP):
     x, y = holes[i]
     r = math.hypot(x, y)
     birth = F_BEAD0 + rng.uniform(0, 20) + 4.0 * (r / 2.15)        # centre beads slightly first
-    rmax = rng.uniform(0.055, 0.10)
+    rmax = rng.uniform(0.035, 0.07)
     grow = rng.uniform(12, 22)
     slide0 = F_MERGE0 + 14.0 * (r / 2.15) ** 0.7 + rng.uniform(0, 8)
     slide_len = 10.0 + 14.0 * r / 2.15
@@ -714,8 +719,8 @@ def meta_state(f):
     if cs <= 0:
         cone = [(FAR, 0.001, (1, 1, 1))] * N_CONE
     else:
-        cone = [(Vector((0, 0, zb + 0.05)), (0.50 * cs + 0.05) / META_K, (1.0, 1.0, 0.10)),
-                (Vector((0, 0, zb - 0.08 * cs)), (0.09 * cs + 0.03) / META_K, (1.0, 1.0, 1.5)),
+        cone = [(Vector((0, 0, zb + 0.05)), (0.22 * cs + 0.04) / META_K, (1.0, 1.0, 0.30)),
+                (Vector((0, 0, zb - 0.08 * cs)), (0.08 * cs + 0.03) / META_K, (1.0, 1.0, 1.6)),
                 (Vector((0, 0, zb - 0.20 * cs)), (0.06 * cs + 0.02) / META_K, (1.0, 1.0, 2.4))]
     els += cone
     z_tip = zb - 0.20 * cone_size(f) - 0.10
@@ -804,20 +809,20 @@ camA.name = 'CamA_Lock'
 
 
 def camA_pose(f):
-    """Low, from the left side, looking up into the collar; slow arc + rise.  The handle
-    swings across the frame (front-left -> front) as the bayonet locks."""
+    """Low 3/4 from the front-right, looking up into the collar: the handle swings across
+    frame-left toward the camera as the bayonet locks; slow arc + rise."""
     u = C.ease_in_out_sine(C.remap(f, 1, F_B))
-    az = math.radians(C.lerp(-172.0, -156.0, u))
-    el = math.radians(C.lerp(-11.0, -7.0, u))
-    dist = C.lerp(33.0, 29.0, u)
-    tgt = Vector((0.0, -0.9, Z_G - C.lerp(1.3, 0.6, u)))
+    az = math.radians(C.lerp(-60.0, -46.0, u))
+    el = math.radians(C.lerp(-14.0, -9.0, u))
+    dist = C.lerp(30.0, 26.0, u)
+    tgt = Vector((-0.8, -1.2, Z_G - C.lerp(2.4, 1.6, u)))
     cam = tgt + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
     return cam, tgt
 
 
 C.bake_loc(camA, lambda f: camA_pose(f)[0], 1, F_B)
 C.bake_loc(tgtA, lambda f: camA_pose(f)[1], 1, F_B)
-C.bake_loc(focA, lambda f: (-4.4, -0.5, Z_G - 0.6), 1, F_B)
+C.bake_loc(focA, lambda f: (2.6, -3.0, Z_G - 0.6), 1, F_B)
 
 # ---- setup B: macro on the gauge ----
 GW = Matrix.Translation(GAUGE_C) @ Euler((math.radians(90), 0, 0)).to_matrix().to_4x4()   # gauge local -> world
@@ -835,12 +840,12 @@ P9 = (2.3 * math.cos(NINE), 2.3 * math.sin(NINE))
 
 def camB_loc(f):
     u = C.ease_in_out_sine(C.remap(f, F_B, F_C))
-    return gw(C.lerp(-8.5, -6.0, u), C.lerp(-6.5, -4.5, u), C.lerp(19.0, 15.0, u))
+    return gw(C.lerp(-8.0, -5.5, u), C.lerp(-5.0, -2.8, u), C.lerp(23.0, 18.5, u))
 
 
 def camB_tgt(f):
     u = C.ease_in_out_sine(C.remap(f, F_B, F_C))
-    return gw(C.lerp(0.3, 0.7, u), C.lerp(-0.2, 0.3, u), DIAL_Z)
+    return gw(C.lerp(0.35, 0.75, u), C.lerp(0.75, 1.15, u), DIAL_Z)
 
 
 C.bake_loc(camB, camB_loc, F_B, F_C)
@@ -848,18 +853,18 @@ C.bake_loc(tgtB, camB_tgt, F_B, F_C)
 C.bake_loc(focB, lambda f: gw(P9[0] * 0.6, P9[1] * 0.6, DIAL_Z + 0.1), F_B, F_C)
 
 # ---- setup C: under the bottomless portafilter, slow push-in ----
-camC, tgtC, focC = C.camera_rig(loc=(10, -22, 4), target=(0, 0, 8), lens=62, fstop=8)
+camC, tgtC, focC = C.camera_rig(loc=(10, -22, 4), target=(0, 0, 8), lens=58, fstop=8)
 camC.name = 'CamC_Extract'
 
 
 def camC_pose(f):
-    """Push-in + crane up: from low under the basket (droplets hanging off the perforated
+    """Slow push-in + crane up: from low under the basket (droplets beading on the perforated
     underside) to above the cup rim (stream into the crema)."""
     u = C.ease_in_out_sine(C.remap(f, F_C, FRAMES))
     az = math.radians(C.lerp(-14.0, -24.0, u))
-    tgt = Vector((0.0, 0.0, C.lerp(9.7, 6.4, u)))
-    cz = C.lerp(4.6, 10.0, u)
-    dist_h = C.lerp(29.0, 26.0, u)
+    tgt = Vector((0.0, 0.0, C.lerp(9.6, 7.1, u)))
+    cz = C.lerp(5.4, 11.6, u)
+    dist_h = C.lerp(27.0, 20.0, u)
     cam = Vector((math.cos(az) * dist_h, math.sin(az) * dist_h, cz))
     return cam, tgt
 
@@ -899,11 +904,14 @@ def bake_energy(obj, fn):
 GC = Vector((0, 0, Z_G - 0.5))
 # --- A ---
 keyA = C.area_light('KeyA', GC + C.orbit((0, 0, 0), 40, -110, 22), GC, (26, 16), 0.55, 6000)
-rimAL = C.area_light('RimAL', GC + C.orbit((0, 0, 0), 30, 75, 8), GC, (1.2, 26), 4.0, 7000, spread_deg=40)
-rimAR = C.area_light('RimAR', GC + C.orbit((0, 0, 0), 30, -15, 4), GC, (1.2, 26), 3.5, 7000, spread_deg=40)
+rimAL = C.area_light('RimAL', GC + C.orbit((0, 0, 0), 30, 165, 8), GC, (1.2, 26), 4.5, 7000, spread_deg=40)
+rimAR = C.area_light('RimAR', GC + C.orbit((0, 0, 0), 30, 70, 4), GC, (1.2, 26), 4.0, 7000, spread_deg=40)
+# grazing strip along the lug / ear band: the lugs catch a line of light as they slide over the ears
+LUG = Vector((0, 0, Z_G - 0.7))
+lugA = C.area_light('LugStripA', LUG + C.orbit((0, 0, 0), 22, -10, -6), LUG, (14, 0.6), 2.2, 6500, spread_deg=30)
 underA = C.area_light('UnderA', GC + Vector((-16, -10, -20)), GC + Vector((0, 0, -1.5)), (22, 14), 0.6, 5600)
 topA = C.area_light('TopA', GC + Vector((0, -4, 30)), GC, (24, 24), 0.12, 6000)
-for L in (keyA, rimAL, rimAR, underA, topA):
+for L in (keyA, rimAL, rimAR, underA, topA, lugA):
     bake_energy(L, on_A)
 # --- B ---
 GCw = gw(0, 0, DIAL_Z)
@@ -936,7 +944,7 @@ def emissive_card(name, center, size, strength, kelvin_k=4300, facing=None):
     return o
 
 
-backCard = emissive_card('BackCardC', SC + BDIR * 16 + Vector((0, 0, -0.5)), (8.0, 15.0), 2.2, 5000,
+backCard = emissive_card('BackCardC', SC + BDIR * 16 + Vector((0, 0, -2.0)), (6.0, 19.0), 2.2, 5000,
                          facing=SC + Vector((0, 0, -0.5)))
 C.bake(backCard, 'hide_render', lambda f: f < F_C)
 # the card must not show up as bright blocks refracted through the double-wall glass
@@ -944,6 +952,7 @@ no_glass = bpy.data.collections.new('S05NoCupGlass')
 no_glass.objects.link(cup['glass'])
 no_glass.objects.link(panel)
 no_glass.objects.link(liq['body'])
+no_glass.objects.link(pf['basket'])   # underside stays dark steel, not a white plate
 no_glass.objects.link(liq['crema'])
 for co in no_glass.collection_objects:
     co.light_linking.link_state = 'EXCLUDE'
@@ -952,8 +961,13 @@ keyC = C.area_light('KeyC', SC + C.orbit((0, 0, 0), 34, -95, 26), SC, (20, 14), 
 rimCR = C.area_light('RimCR', SC + C.orbit((0, 0, 0), 26, 115, 12), SC, (1.2, 22), 2.6, 7000, spread_deg=40)
 rimCL = C.area_light('RimCL', SC + C.orbit((0, 0, 0), 28, -140, 12), SC, (1.2, 22), 2.0, 7000, spread_deg=40)
 spec = C.area_light('DropSpecC', Vector((0, 0, BASKET_BOTTOM)) + C.orbit((0, 0, 0), 20, -45, -25),
-                    Vector((0, 0, BASKET_BOTTOM)), (6, 3), 0.8, 6500)
-for L in (keyC, rimCR, rimCL, spec):
+                    Vector((0, 0, BASKET_BOTTOM)), (6, 3), 0.35, 6500)
+cremaC = C.area_light('CremaC', Vector((0, 0, 4.5)) + C.orbit((0, 0, 0), 16, -60, 58), Vector((0, 0, 4.0)),
+                      (6, 6), 0.9, 5600)
+crema_rx = bpy.data.collections.new('S05CremaRx')       # rakes the crema surface only
+crema_rx.objects.link(liq['crema'])
+cremaC.light_linking.receiver_collection = crema_rx
+for L in (keyC, rimCR, rimCL, spec, cremaC):
     bake_energy(L, on_C)
     L.visible_transmission = False     # no hard light shapes refracted through the double-wall glass
 spec_rx = bpy.data.collections.new('S05DropSpecRx')     # droplet glints only (it mirrored in the cup)
@@ -972,6 +986,14 @@ no_panel.objects.link(neck)
 no_panel.objects.link(flange)
 for co in no_panel.collection_objects:
     co.light_linking.link_state = 'EXCLUDE'
+# the gauge glass keeps only the narrow strip glint (key / glint boxes clipped as a white blob on it)
+no_gglass = bpy.data.collections.new('S05NoGaugeGlass')
+for o in (panel, dial, gglass):
+    no_gglass.objects.link(o)
+for co in no_gglass.collection_objects:
+    co.light_linking.link_state = 'EXCLUDE'
+keyB.light_linking.receiver_collection = no_gglass
+glintB.light_linking.receiver_collection = no_gglass
 # the A key only shapes the portafilter + collar; the mirror-turned group body takes it as a clipped stripe
 no_body = bpy.data.collections.new('S05NoBody')
 for o in (panel, gbody, neck, flange):
@@ -985,7 +1007,7 @@ keyA.light_linking.receiver_collection = no_body
 # =============================================================================
 EVENTS = [
     {"t": 1, "kind": "servo", "end": F_RISE1, "desc": "portafilter rises into the group head", "intensity": 0.45},
-    {"t": F_RISE1, "kind": "click", "desc": "basket rim seats against the gasket", "intensity": 0.3},
+    {"t": F_RISE1, "kind": "click", "desc": "lift stops: lugs aligned in the collar, rim just under the gasket", "intensity": 0.3},
     {"t": F_ROT0, "kind": "servo", "end": F_LOCK, "desc": "bayonet turn: lugs climb the collar ramps",
      "intensity": 0.55},
     {"t": F_LOCK, "kind": "clack", "desc": "lugs hit the ear stops: portafilter locked", "intensity": 1.0},
